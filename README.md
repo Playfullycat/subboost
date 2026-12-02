@@ -4,7 +4,7 @@
   <h1>SubBoost</h1>
   <p>
     <img src="https://img.shields.io/badge/platform-Linux%20%2B%20Docker-lightgrey.svg" alt="Platform: Linux + Docker">
-    <img src="https://img.shields.io/badge/version-2.16.0-green.svg" alt="Version 2.16.0">
+    <img src="https://img.shields.io/badge/version-2.17.0-green.svg" alt="Version 2.17.0">
     <a href="https://github.com/Playfullycat/subboost/pkgs/container/subboost"><img src="https://img.shields.io/badge/image-GHCR-blue.svg" alt="GHCR image"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-orange.svg" alt="AGPL-3.0"></a>
   </p>
@@ -161,7 +161,7 @@ Put settings in a `.env` file next to `docker-compose.yml` and run `docker compo
 | `SUBBOOST_ADMIN_USERNAME` | `admin` | Username of the admin created on first start. |
 | `SUBBOOST_ADMIN_PASSWORD` | Generated | Password of the admin created on first start, at least 10 characters. Only applies while no admin exists; later changes do not affect the existing account. See the notes above [Sign in](#4-sign-in) for writing `$`. |
 | `SUBBOOST_ADMIN_RESET` | `false` | When `true`, resets the existing admin to the two settings above on start and signs out every device. Set it back to `false` after you sign in. |
-| `SUBBOOST_IMAGE` | The release's image | Override the SubBoost image, for example to pin `hub.1991029.xyz/ghcr.io/playfullycat/subboost:v2.16.0`. Drop the `hub.1991029.xyz/` prefix if your server reaches ghcr.io directly. |
+| `SUBBOOST_IMAGE` | The release's image | Override the SubBoost image, for example to pin `hub.1991029.xyz/ghcr.io/playfullycat/subboost:v2.17.0`. Drop the `hub.1991029.xyz/` prefix if your server reaches ghcr.io directly. |
 | `POSTGRES_IMAGE` | `hub.1991029.xyz/library/postgres:16-alpine` | The database image. Set it to `postgres:16-alpine` if your server reaches Docker Hub; both are the same image, so switching keeps your data. |
 
 Example:
@@ -376,12 +376,12 @@ SubBoost can be added to a phone or desktop like an app. Opened from its icon, i
 
 The defaults are tuned for use in mainland China:
 
-- **Rule order**: ads → private networks → custom rules → China domains (the reduced and full `cn` lists plus China-only Apple / Microsoft / Google / Steam / games / Amazon lists) → AI and foreign services → non-China domains → China IP → final. China CDNs, App Store, Windows Update, Steam China downloads, and similar traffic no longer get caught by foreign service rules first.
-- **China IP rule**: placed after every domain rule and resolves domains by default, catching China services missing from the domain lists. Only connections that matched no domain rule are resolved, so it does not leak DNS.
-- **DNS**: China and private domains only use AliDNS / DNSPod DoH; everything else uses Cloudflare / Google DoH through the proxy with `respect-rules`; direct traffic and proxy server domains use China DoH.
-- **Download mirror**: rule sets and the GeoIP / GeoSite / ASN databases download from the jsDelivr mirror, which is reachable in China.
+- **Rule order**: private networks → custom rules → ads → China domains (`geolocation-cn`, full `cn`, plus China-only Apple / Microsoft / Google / Steam / games / Amazon lists) → AI (`category-ai-!cn`) and specific overseas services (GitHub / console gaming ahead of Microsoft, Apple TV+ ahead of Apple) → cloud services (AWS / Azure / Cloudflare) → non-China domains → China IP → final. Custom rules can override ad false positives directly, China CDNs / App Store / Windows Update / Steam China downloads are not hijacked by overseas rules, and cloud CDN IPs do not shadow application groups.
+- **China IP rule**: placed after every domain rule and resolves domains by default, catching China services missing from the domain lists. Only connections that matched no domain rule are resolved via overseas DoH, so overseas domains do not leak to domestic DNS.
+- **DNS & Sniffer**: private domains use `system` DNS; China and China-only foreign service domains only use AliDNS / DNSPod DoH; everything else uses IP-based Cloudflare / Google DoH (`1.1.1.1` / `8.8.8.8`) through the proxy with `respect-rules` (avoiding domestic bootstrap DNS poisoning and leaks); direct outbound traffic follows `nameserver-policy` (`direct-nameserver-follow-policy: true`) for custom LAN/corporate DNS; system hosts, ARC DNS cache, Fake-IP persistence, `geosite:connectivity-check` filtering, automatic Geo data updates, and sniffer exclusions for `Mijia Cloud` and `+.push.apple.com` are enabled by default.
+- **Download mirror**: rule sets and GeoIP / GeoSite / ASN databases download from a jsDelivr mirror reachable in China, and Advanced Mode lets you switch between jsDelivr mirrors or GitHub directly.
 
-DNS settings and rule set URLs you customized in `Base and DNS config` are never overwritten. When upgrading from before 2.13.0, **untouched** legacy defaults upgrade automatically when the subscription is generated; clients only need to refresh once.
+DNS settings and rule set URLs you customized in `Base and DNS config` are never overwritten. When upgrading from older versions, **untouched** legacy defaults upgrade automatically when loading or generating a subscription; clients only need to refresh once.
 
 ## Backup and Restore
 

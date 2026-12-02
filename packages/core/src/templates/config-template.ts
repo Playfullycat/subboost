@@ -10,6 +10,7 @@ import { normalizeProxyGroupTargetRef } from "@subboost/core/proxy-group-targets
 import {
   isValidRuleSetPathOrUrl,
   isValidRuleSetFormatBehavior,
+  normalizeBuiltinRuleKey,
   normalizeRuleModelFromConfig,
   normalizeRuleSetPathInput,
 } from "@subboost/core/rules/rule-model";
@@ -418,7 +419,7 @@ function parseBuiltinRuleEdits(value: unknown): { ok: true; value: true } | { ok
   if (value === undefined) return { ok: true, value: true };
   if (!isRecord(value)) return invalid("builtinRuleEdits 必须是对象");
   for (const [rawKey, rawEdit] of Object.entries(value)) {
-    const key = rawKey.trim();
+    const key = normalizeBuiltinRuleKey(rawKey);
     if (!BUILTIN_RULE_KEYS.has(key)) return invalid("builtinRuleEdits 包含未知内置规则");
     if (!isRecord(rawEdit)) return invalid("builtinRuleEdits 的值必须是对象");
     if ("target" in rawEdit) {

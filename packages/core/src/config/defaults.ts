@@ -1,4 +1,4 @@
-import { DEFAULT_DNS_CONFIG } from "@subboost/core/generator/dns";
+import { DEFAULT_CN_DNS_POLICY_KEY, DEFAULT_DNS_CONFIG } from "@subboost/core/generator/dns";
 import { DEFAULT_RULE_PROVIDER_BASE_URL } from "@subboost/core/rules/metadata";
 import { TEMPLATES } from "@subboost/core/templates";
 import { SUBBOOST_TEMPLATE_CONFIG_SCHEMA } from "@subboost/core/templates/config-template";
@@ -55,20 +55,22 @@ export function buildDefaultBaseConfigPatch(options: {
     dns: DEFAULT_DNS_CONFIG,
     profile: {
       "store-selected": true,
-      "store-fake-ip": false,
+      "store-fake-ip": true,
     },
     sniffer: {
       enable: true,
+      "force-dns-mapping": true,
       "parse-pure-ip": true,
       sniff: {
         TLS: { ports: [443, 8443] },
         HTTP: { ports: [80, "8080-8880"], "override-destination": true },
         QUIC: { ports: [443, 8443] },
       },
+      "skip-domain": ["Mijia Cloud", "+.push.apple.com"],
     },
     "geodata-mode": true,
     "geo-auto-update": true,
-    "geodata-loader": "standard",
+    "geodata-loader": "memconservative",
     "geo-update-interval": 24,
     "geox-url": {
       geoip: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat",
@@ -108,6 +110,63 @@ export function buildDefaultSubBoostTemplateConfig(type: TemplateType): SubBoost
 }
 
 export const DEFAULT_BASE_CONFIG_YAML = `# 基础配置
+mixed-port: ${DEFAULT_SUBBOOST_CONFIG.mixedPort}
+allow-lan: ${DEFAULT_SUBBOOST_CONFIG.allowLan}
+mode: rule
+log-level: info
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: strict
+
+# DNS 配置：私有域走系统 DNS，国内域名只问国内 DoH；其余域名经代理问纯 IP 海外 DoH，防污染、防泄露
+dns:
+  enable: true
+  listen: "127.0.0.1:5335"
+  cache-algorithm: arc
+  use-system-hosts: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  respect-rules: true
+  default-nameserver: [223.5.5.5, 119.29.29.29]
+  proxy-server-nameserver: ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]
+  direct-nameserver: ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]
+  direct-nameserver-follow-policy: true
+  nameserver-policy:
+    "geosite:private": ["system"]
+    "${DEFAULT_CN_DNS_POLICY_KEY}": ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]
+  nameserver: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]
+  fake-ip-filter: ["geosite:private", "geosite:connectivity-check", "*.lan", "*.local", "*.localdomain", "*.home.arpa", "+.msftconnecttest.com", "+.msftncsi.com", "stun.*.*.*", "stun.*.*", "time.*.com", "time.*.gov", "time.*.edu.cn", "time.*.apple.com", "ntp.*.com", "*.ntp.org.cn", "+.pool.ntp.org", time1.cloud.tencent.com, music.163.com, "*.music.163.com", "*.126.net", songsearch.kugou.com, trackercdn.kugou.com, "*.kuwo.cn", y.qq.com, "*.y.qq.com", "*.music.tc.qq.com", "*.qqmusic.qq.com", "*.music.migu.cn", music.migu.cn, localhost.ptlogin2.qq.com, "*.*.*.srv.nintendo.net", "*.*.stun.playstation.net", "xbox.*.*.microsoft.com", "*.ipv6.microsoft.com", "*.*.xboxlive.com", speedtest.cros.wr.pvp.net]
+  # nameserver-policy 可继续追加，例如：
+  #   "rule-set:company": ["172.16.0.53", "172.16.0.54"]
+  #   "+.home.arpa": ["192.168.1.1"]
+
+# 配置文件管理
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+# 域名/流量嗅探
+sniffer:
+  enable: true
+  force-dns-mapping: true
+  parse-pure-ip: true
+  sniff:
+    TLS: {ports: [443, 8443]}
+    HTTP: {ports: [80, 8080-8880], override-destination: true}
+    QUIC: {ports: [443, 8443]}
+  skip-domain: ["Mijia Cloud", "+.push.apple.com"]
+
+# Geo 数据自动更新
+geodata-mode: true
+geo-auto-update: true
+geodata-loader: memconservative
+geo-update-interval: 24`;
+
+/**
+ * 2.13–2.16 的默认基础配置文本（域名型海外 DoH + 未开启 Geo 自动更新与 sniffer skip-domain）。
+ * 仅用于把从未改动过的已保存文本迁移为 DEFAULT_BASE_CONFIG_YAML，见 migrateLegacyDefaultBaseConfigYaml。
+ */
+export const LEGACY_DEFAULT_BASE_CONFIG_YAML_V2 = `# 基础配置
 mixed-port: ${DEFAULT_SUBBOOST_CONFIG.mixedPort}
 allow-lan: ${DEFAULT_SUBBOOST_CONFIG.allowLan}
 mode: rule
@@ -202,12 +261,20 @@ function stripBasePortLines(yaml: string): string {
   return yaml.replace(BASE_PORT_LINE, "").replace(BASE_ALLOW_LAN_LINE, "").trim();
 }
 
+const LEGACY_DEFAULT_BASE_CONFIG_YAMLS = [
+  LEGACY_DEFAULT_BASE_CONFIG_YAML_V1,
+  LEGACY_DEFAULT_BASE_CONFIG_YAML_V2,
+];
+
 /**
- * 已保存的基础配置文本若与旧默认文本一致（只允许 mixed-port / allow-lan 不同），
+ * 已保存的基础配置文本若与任意历史默认文本一致（只允许 mixed-port / allow-lan 不同），
  * 替换为新默认文本并保留这两行；否则原样返回，用户改过的配置不受影响。
  */
 export function migrateLegacyDefaultBaseConfigYaml(yaml: string): string {
-  if (stripBasePortLines(yaml) !== stripBasePortLines(LEGACY_DEFAULT_BASE_CONFIG_YAML_V1)) return yaml;
+  const normalized = stripBasePortLines(yaml);
+  if (!LEGACY_DEFAULT_BASE_CONFIG_YAMLS.some((legacy) => stripBasePortLines(legacy) === normalized)) {
+    return yaml;
+  }
   const port = yaml.match(BASE_PORT_LINE)?.[0];
   const allowLan = yaml.match(BASE_ALLOW_LAN_LINE)?.[0];
   let next = DEFAULT_BASE_CONFIG_YAML;

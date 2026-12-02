@@ -129,11 +129,20 @@ function normalizeBuiltinRuleEdit(item: unknown): BuiltinRuleEdit | null {
   };
 }
 
+const LEGACY_BUILTIN_RULE_KEY_ALIASES: Record<string, string> = {
+  "module:ai:category-ai-chat-!cn": "module:ai:category-ai-!cn",
+};
+
+export function normalizeBuiltinRuleKey(rawKey: string): string {
+  const key = rawKey.trim();
+  return LEGACY_BUILTIN_RULE_KEY_ALIASES[key] ?? key;
+}
+
 export function normalizeBuiltinRuleEdits(value: unknown): BuiltinRuleEdits {
   if (!isRecord(value)) return {};
   const out: BuiltinRuleEdits = {};
   for (const [rawKey, rawEdit] of Object.entries(value)) {
-    const key = rawKey.trim();
+    const key = normalizeBuiltinRuleKey(rawKey);
     if (!key) continue;
     const edit = normalizeBuiltinRuleEdit(rawEdit);
     if (!edit) continue;

@@ -20,11 +20,11 @@ vi.mock("lucide-react", () => ({
 import { CnIpNoResolveHelpButton, ExperimentalCnRuleHelpButton } from "./proxy-groups-module-rules-help";
 
 describe("proxy group module rule help buttons", () => {
-  it("renders the experimental CN rule explanation", () => {
+  it("renders the full CN rule explanation", () => {
     const html = renderToStaticMarkup(React.createElement(ExperimentalCnRuleHelpButton));
 
-    expect(html).toContain("国内服务实验性选项说明");
-    expect(html).toContain("实验性：启用后置geosite/cn.mrs规则");
+    expect(html).toContain("国内域名完整规则集说明");
+    expect(html).toContain("启用国内域名完整规则集（geosite/cn.mrs）");
     expect(html).toContain("🌍 非中国");
     expect(html).toContain("help-icon");
   });
@@ -34,7 +34,7 @@ describe("proxy group module rule help buttons", () => {
 
     expect(html).toContain("国内服务 no-resolve 说明");
     expect(html).toContain("RULE-SET,cn-ip,🔒 国内服务,no-resolve");
-    expect(html).toContain("DNS泄露");
+    expect(html).toContain("不会向国内 DNS 泄露");
     expect(html).toContain("alert-icon");
   });
 });

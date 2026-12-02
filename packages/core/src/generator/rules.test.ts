@@ -250,16 +250,30 @@ describe("rule generator", () => {
       fallbackPolicyTarget: "DIRECT",
     };
     const entries = buildGeneratedRuleEntries(options);
+    const privateKey = entries.find((entry) => entry.key.startsWith("module:private:"))?.key;
     const adKey = entries.find((entry) => entry.key.startsWith("module:ad:"))?.key;
-    if (!adKey) throw new Error("Expected ad module rule");
+    if (!privateKey || !adKey) throw new Error("Expected private and ad module rules");
 
-    const applied = resolveAppliedRuleOrder({
+    const appliedAfterPrivate = resolveAppliedRuleOrder({
+      ...options,
+      ruleOrder: [privateKey],
+    });
+    const appliedBeforeAd = resolveAppliedRuleOrder({
       ...options,
       ruleOrder: [adKey],
     });
 
     expect(resolveModuleName("missing-module")).toBe("missing-module");
-    expect(applied.slice(applied.indexOf(adKey) + 1, applied.indexOf(adKey) + 3)).toEqual([
+    expect(
+      appliedAfterPrivate.slice(
+        appliedAfterPrivate.indexOf(privateKey) + 1,
+        appliedAfterPrivate.indexOf(privateKey) + 3
+      )
+    ).toEqual([
+      "custom-rule:domain-rule",
+      "custom-rule:ip-rule",
+    ]);
+    expect(appliedBeforeAd.slice(0, appliedBeforeAd.indexOf(adKey))).toEqual([
       "custom-rule:domain-rule",
       "custom-rule:ip-rule",
     ]);

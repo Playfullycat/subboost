@@ -42,12 +42,18 @@ describe("default config builders", () => {
       "log-level": "info",
       profile: {
         "store-selected": true,
-        "store-fake-ip": false,
+        "store-fake-ip": true,
       },
       sniffer: {
         enable: true,
+        "force-dns-mapping": true,
         "parse-pure-ip": true,
+        "skip-domain": ["Mijia Cloud", "+.push.apple.com"],
       },
+      "geodata-mode": true,
+      "geo-auto-update": true,
+      "geodata-loader": "memconservative",
+      "geo-update-interval": 24,
     });
     expect(patch.dns?.enable).toBe(true);
     expect(patch["geox-url"]?.geoip).toContain("MetaCubeX");
@@ -89,5 +95,7 @@ describe("default config builders", () => {
     expect(DEFAULT_BASE_CONFIG_YAML).toContain(`allow-lan: ${DEFAULT_SUBBOOST_CONFIG.allowLan}`);
     expect(DEFAULT_BASE_CONFIG_YAML).toContain("sniffer:");
     expect(DEFAULT_BASE_CONFIG_YAML).toContain("QUIC: {ports: [443, 8443]}");
+    expect(DEFAULT_BASE_CONFIG_YAML).toContain('skip-domain: ["Mijia Cloud", "+.push.apple.com"]');
+    expect(DEFAULT_BASE_CONFIG_YAML).toContain("geo-auto-update: true");
   });
 });

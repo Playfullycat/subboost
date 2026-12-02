@@ -50,26 +50,29 @@ export const EXPERIMENTAL_CN_RULE: ProxyGroupRule = {
  * 规则生成顺序（按自上而下、首次命中即停原则）
  *
  * ⚠️ 顺序非常重要！子域名/特定服务必须在通用服务之前：
- * - 私有网络和国内域名规则（含 @cn 专属域名与 cn 完整域名）在服务父规则前，避免国内子服务被父规则抢先命中走代理
- * - Gemini 在 AI/谷歌前（Gemini 用谷歌域名）
- * - 油管视频在谷歌前（YouTube 是谷歌子域名）
- * - 谷歌学术在谷歌前（谷歌学术属于谷歌域名）
+ * - 私有网络排最前，保障局域网和私有 IP 不被误拦截
+ * - 用户自定义规则紧随私有网络、排在广告拦截与国内服务之前，便于为误杀域名加白名单或覆盖默认分流
+ * - 国内域名规则（含 geolocation-cn、@cn 专属域名与 cn 完整域名）在海外服务规则之前，避免国内 CDN/下载被抢先走代理
+ * - Gemini / 油管视频 / 谷歌学术在谷歌前（同属谷歌域名）
+ * - GitHub 与主机游戏（含 Xbox）在微软前（避免被微软父规则抢先命中）
+ * - Apple TV+ 在苹果前（由生成器自动前置）
+ * - 云服务（AWS / Azure / Cloudflare 及 cloudflare-ip）后置到具体业务服务之后、非中国域名之前，避免 CDN/云 IP 劫持具体业务组
  * - 国内 IP（cn-ip）后置到所有域名规则之后、MATCH 之前：只有未命中任何域名规则的连接才会解析域名，
  *   既能兜住不在域名列表里的国内服务，又不会让海外域名提前触发本地 DNS 解析
  */
 const RULE_ORDER: string[] = [
-  "ad",
   "private",
+  "ad",
   "cn",
   "gemini",
   "ai",
   "youtube",
   "google-scholar",
   "education",
-  "cloud",
   "google",
   "telegram",
   "github",
+  "gaming-console",
   "microsoft",
   "apple",
   "twitter",
@@ -82,7 +85,6 @@ const RULE_ORDER: string[] = [
   "streaming-asia",
   "steam",
   "gaming-pc",
-  "gaming-console",
   "dev-tools",
   "storage",
   "payment",
@@ -90,6 +92,7 @@ const RULE_ORDER: string[] = [
   "news",
   "shopping",
   "adult",
+  "cloud",
   "global",
 ];
 
@@ -430,7 +433,7 @@ function buildCanonicalRuleEntries(options: Omit<RulesGenerateOptions, "ruleOrde
   const deferredCnIpRules: ProxyGroupRule[] = [];
 
   for (const moduleId of RULE_ORDER) {
-    if (!insertedEditableEntries && moduleId === "cn") {
+    if (!insertedEditableEntries && moduleId === "ad") {
       pushEditableEntries();
     }
 

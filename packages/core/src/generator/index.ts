@@ -7,6 +7,7 @@ import { migrateLegacyRuleProviderBaseUrl } from "@subboost/core/rules/metadata"
 import {
   buildDefaultBaseConfigPatch,
   buildDefaultUserConfig,
+  migrateLegacyDefaultBaseConfigYaml,
 } from "@subboost/core/config/defaults";
 import {
   generateProxyGroups,
@@ -123,11 +124,36 @@ function omitGeneratedSections(baseConfig: Record<string, unknown>): Record<stri
 }
 
 /**
- * 用户基础配置未指定 geox-url 时补上默认镜像地址：默认 DNS 的 geosite:cn / geosite:private 依赖 GeoSite 数据，
- * Mihomo 内置的 github.com 下载地址在国内经常失败，会导致 DNS 策略无法加载。
+ * 用户基础配置未指定 geox-url 时补上默认镜像地址；若 dns 段使用了 geosite:，同时补齐未显式设置的
+ * Geo 数据模式与自动更新选项，避免客户端长期停留在首次下载的陈旧 geosite.dat。
  */
-function withDefaultGeoxUrl(patch: Record<string, unknown>, defaultGeoxUrl: unknown): Record<string, unknown> {
-  return patch["geox-url"] === undefined ? { ...patch, "geox-url": defaultGeoxUrl } : patch;
+function dnsUsesGeosite(dns: unknown): boolean {
+  if (!isPlainObject(dns)) return false;
+  const policy = dns["nameserver-policy"];
+  if (isPlainObject(policy) && Object.keys(policy).some((key) => key.includes("geosite:"))) {
+    return true;
+  }
+  const fakeIpFilter = dns["fake-ip-filter"];
+  if (Array.isArray(fakeIpFilter) && fakeIpFilter.some((item) => typeof item === "string" && item.includes("geosite:"))) {
+    return true;
+  }
+  return false;
+}
+
+function withDefaultGeoSettings(
+  patch: Record<string, unknown>,
+  defaultBasePatch: Record<string, unknown>
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...patch };
+  if (next["geox-url"] === undefined) {
+    next["geox-url"] = defaultBasePatch["geox-url"];
+  }
+  if (dnsUsesGeosite(next.dns)) {
+    for (const key of ["geodata-mode", "geo-auto-update", "geodata-loader", "geo-update-interval"] as const) {
+      if (next[key] === undefined) next[key] = defaultBasePatch[key];
+    }
+  }
+  return next;
 }
 
 function normalizeBaseConfigPatch(baseConfig: Record<string, unknown>): Record<string, unknown> {
@@ -221,7 +247,8 @@ export function generateClashConfig(options: GenerateOptions): ClashConfig {
     : [];
 
   // 解析用户自定义的基础配置（提前解析：用于规范化补齐）
-  const baseConfigYaml = (hasExplicitBaseConfigYaml ? userConfig.dnsYaml : config.dnsYaml) ?? "";
+  const rawBaseConfigYaml = (hasExplicitBaseConfigYaml ? userConfig.dnsYaml : config.dnsYaml) ?? "";
+  const baseConfigYaml = migrateLegacyDefaultBaseConfigYaml(rawBaseConfigYaml);
   const baseConfig = baseConfigYaml.trim() ? parseBaseConfigYaml(baseConfigYaml) : {};
   assertNoGeneratedSectionsInBaseConfig(baseConfig);
   const baseConfigRecord = baseConfig as unknown as Record<string, unknown>;
@@ -384,7 +411,7 @@ export function generateClashConfig(options: GenerateOptions): ClashConfig {
 
   const baseTopLevelPatch = shouldUseDefaultBaseSections
     ? defaultBaseConfigPatch
-    : withDefaultGeoxUrl(normalizeBaseConfigPatch(baseConfigRecord), defaultBaseConfigPatch["geox-url"]);
+    : withDefaultGeoSettings(normalizeBaseConfigPatch(baseConfigRecord), defaultBaseConfigPatch);
 
   const proxyGroups = (() => {
     const allGroups = generateProxyGroups(generateOpts);

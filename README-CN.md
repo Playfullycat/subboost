@@ -4,7 +4,7 @@
   <h1>SubBoost</h1>
   <p>
     <img src="https://img.shields.io/badge/platform-Linux%20%2B%20Docker-lightgrey.svg" alt="平台：Linux + Docker">
-    <img src="https://img.shields.io/badge/version-2.16.0-green.svg" alt="版本 2.16.0">
+    <img src="https://img.shields.io/badge/version-2.17.0-green.svg" alt="版本 2.17.0">
     <a href="https://github.com/Playfullycat/subboost/pkgs/container/subboost"><img src="https://img.shields.io/badge/image-GHCR-blue.svg" alt="GHCR 镜像"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-orange.svg" alt="AGPL-3.0"></a>
   </p>
@@ -161,7 +161,7 @@ app-1  | [subboost]   密码   Password: 3f9c2a7d41e85b06c9d2e1f4
 | `SUBBOOST_ADMIN_USERNAME` | `admin` | 首次启动时自动创建的管理员用户名。 |
 | `SUBBOOST_ADMIN_PASSWORD` | 自动生成 | 首次启动时自动创建的管理员密码，至少 10 位。只在还没有管理员时生效，之后修改不会影响已有账号。`$` 的写法见 [登录](#4-登录) 上方说明。 |
 | `SUBBOOST_ADMIN_RESET` | `false` | 设为 `true` 时，启动时把已有管理员重置为上面两项的账号密码，并让所有设备重新登录。登录成功后请改回 `false`。 |
-| `SUBBOOST_IMAGE` | 发布版本对应的镜像 | 指定 SubBoost 镜像，例如锁定版本 `hub.1991029.xyz/ghcr.io/playfullycat/subboost:v2.16.0`；服务器能直连 ghcr.io 时可去掉 `hub.1991029.xyz/` 前缀。 |
+| `SUBBOOST_IMAGE` | 发布版本对应的镜像 | 指定 SubBoost 镜像，例如锁定版本 `hub.1991029.xyz/ghcr.io/playfullycat/subboost:v2.17.0`；服务器能直连 ghcr.io 时可去掉 `hub.1991029.xyz/` 前缀。 |
 | `POSTGRES_IMAGE` | `hub.1991029.xyz/library/postgres:16-alpine` | 数据库镜像；能直连 Docker Hub 时可设为 `postgres:16-alpine`，两者是同一个镜像，切换不影响数据。 |
 
 示例：
@@ -376,12 +376,12 @@ SubBoost 可以像 App 一样添加到手机或电脑桌面，从桌面图标打
 
 默认配置针对在中国大陆使用做了优化：
 
-- **规则顺序**：广告 → 私有网络 → 自定义规则 → 国内域名（精简、完整 `cn`，以及 Apple / 微软 / 谷歌 / Steam / 游戏 / 亚马逊的国内专属域名）→ AI 与各海外服务 → 海外域名 → 国内 IP → 兜底。国内 CDN、App Store、Windows 更新、Steam 国内下载等不会再被抢先走代理。
-- **国内 IP 规则**：放在所有域名规则之后，并默认解析域名，用来兜住不在域名列表里的国内服务；只有前面所有域名规则都没有命中的连接才会解析，不会造成 DNS 泄露。
-- **DNS**：国内和私有域名只查询阿里 / 腾讯 DoH；其余域名开启 `respect-rules`，经代理查询 Cloudflare / Google DoH；直连流量和代理节点域名使用国内 DoH。
-- **下载镜像**：规则集和 GeoIP / GeoSite / ASN 数据从 jsDelivr 镜像下载，国内可直接访问。
+- **规则顺序**：私有网络 → 自定义规则 → 广告拦截 → 国内域名（精简 `geolocation-cn`、完整 `cn`，以及 Apple / 微软 / 谷歌 / Steam / 游戏 / 亚马逊的国内专属域名）→ AI（使用 `category-ai-!cn`）与各海外具体服务（GitHub / 主机游戏位于微软前，Apple TV+ 位于苹果前）→ 云服务（AWS / Azure / Cloudflare）→ 非中国域名 → 国内 IP → 兜底。自定义规则可直接覆盖广告误杀与默认分流，国内 CDN、App Store、Windows 更新、Steam 国内下载不会被抢先走代理，云服务 IP 也不会劫持具体业务组。
+- **国内 IP 规则**：放在所有域名规则之后，并默认解析域名，用来兜住不在域名列表里的国内服务；只有前面所有域名规则都没有命中的连接才会解析，配合海外 DoH 不会向国内 DNS 泄露。
+- **DNS 与嗅探**：私有域名交由系统 DNS，国内及外企国内专属域名只查询阿里 / 腾讯 DoH；其余域名使用纯 IP 海外 DoH（`1.1.1.1` / `8.8.8.8`）并开启 `respect-rules` 经代理查询，既不泄露也避免国内引导 DNS 污染；直连出站开启 `direct-nameserver-follow-policy` 便于追加内网 DNS 策略，同时默认启用系统 hosts、ARC 缓存、Fake-IP 持久化、`geosite:connectivity-check` 连通性检测过滤、Geo 数据自动更新，以及 Sniffer 对米家（`Mijia Cloud`）和 Apple 推送（`+.push.apple.com`）的跳过规则。
+- **下载镜像**：规则集和 GeoIP / GeoSite / ASN 数据默认从 jsDelivr 镜像下载，国内可直接访问，并可在高级模式中一键切换多个 jsDelivr 镜像或 GitHub 原站。
 
-在「基础和 DNS 配置」中自定义过的 DNS 和规则集地址不会被覆盖。从 2.13.0 之前升级时，**未改动过**的旧默认配置会在生成订阅时自动升级，客户端更新一次订阅即可生效。
+在「基础和 DNS 配置」中自定义过的 DNS 和规则集地址不会被覆盖。从旧版本升级时，**未改动过**的历史默认配置会在加载或生成订阅时自动升级，客户端更新一次订阅即可生效。
 
 ## 备份与恢复
 

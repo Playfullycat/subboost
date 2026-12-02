@@ -24,6 +24,7 @@ import {
   generateProxyGroups,
 } from "@subboost/core/generator/proxy-groups";
 import type { EffectiveModuleRuleSource, HiddenPresetRuleIds } from "@subboost/core/generator/module-rules";
+import { RULE_PROVIDER_BASE_URL_PRESETS } from "@subboost/core/rules/metadata";
 import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
 import { resolveProxyGroupTargetName } from "@subboost/core/proxy-group-targets";
 import { resolveNodeNameFilter } from "@subboost/core/subscription/node-name-filter";
@@ -46,6 +47,7 @@ const CUSTOM_CATEGORY_ID = "custom";
 export function ProxyGroupsCategories() {
   const {
     ruleProviderBaseUrl,
+    setRuleProviderBaseUrl,
     nodes = [],
     nodeNameFilter,
     testUrl,
@@ -320,6 +322,38 @@ export function ProxyGroupsCategories() {
         <div className="min-w-0 space-y-1">
           <div className={PROXY_GROUP_SECTION_LABEL_ROW_CLASS}>
             <p className={PROXY_GROUP_SECTION_LABEL_CLASS}>规则集 URL</p>
+            {typeof setRuleProviderBaseUrl === "function" && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="ml-auto h-6 gap-1 rounded-md px-2 text-[10px] text-fg-60 hover:bg-ink/10 hover:text-fg-85"
+                    title="切换规则集镜像源"
+                  >
+                    切换镜像
+                    <ChevronDown className="h-3 w-3" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-80">
+                  <DropdownMenuLabel className="text-xs">选择规则集镜像源</DropdownMenuLabel>
+                  {RULE_PROVIDER_BASE_URL_PRESETS.map((preset) => (
+                    <DropdownMenuItem
+                      key={preset.id}
+                      className="flex flex-col items-start gap-0.5 text-xs"
+                      onClick={() => setRuleProviderBaseUrl(preset.url)}
+                    >
+                      <span className="font-medium text-fg">
+                        {preset.label}
+                        {ruleProviderBaseUrl.trim().replace(/\/+$/, "") === preset.url ? "（当前）" : ""}
+                      </span>
+                      <span className="w-full truncate font-mono text-[10px] text-fg-45">{preset.url}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
           <div
             className="min-w-0 rounded-md border border-ink/10 bg-ink/5 px-3 py-2 font-mono text-xs text-fg-65"

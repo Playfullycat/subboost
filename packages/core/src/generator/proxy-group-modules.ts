@@ -127,7 +127,7 @@ export const PROXY_GROUP_MODULES: ProxyGroupModule[] = [
     rules: [
       { id: "openai", name: "OpenAI", behavior: "domain", path: "geosite/openai.mrs" },
       { id: "anthropic", name: "Anthropic (Claude)", behavior: "domain", path: "geosite/anthropic.mrs" },
-      { id: "category-ai-chat-!cn", name: "AI服务合集", behavior: "domain", path: "geosite/category-ai-chat-!cn.mrs" },
+      { id: "category-ai-!cn", name: "AI服务合集", behavior: "domain", path: "geosite/category-ai-!cn.mrs" },
     ],
   },
   {

@@ -61,7 +61,8 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   // ==================== AI 服务 ====================
   geosite("openai", "OpenAI", "ai"),
   geosite("anthropic", "Anthropic (Claude)", "ai"),
-  geosite("category-ai-chat-!cn", "AI 服务 (非中国)", "ai"),
+  geosite("category-ai-!cn", "AI 服务 (非中国)", "ai"),
+  geosite("category-ai-chat-!cn", "AI 聊天服务 (非中国，旧)", "ai"),
   geosite("perplexity", "Perplexity", "ai"),
   geosite("bing", "必应 (含 Copilot)", "ai"),
   geosite("google-gemini", "Google Gemini", "ai"),
@@ -79,6 +80,7 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("googlefcm", "Google FCM", "common"),
   geosite("youtube", "油管", "media"),
   geosite("duckduckgo", "DuckDuckGo", "privacy"),
+  geosite("connectivity-check", "网络连通性检测", "common"),
   geosite("yahoo", "雅虎", "common"),
   geosite("yandex", "Yandex", "common"),
   geosite("baidu", "百度", "cn"),

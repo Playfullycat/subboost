@@ -61,9 +61,9 @@ export interface ProxyGroupGenerateOptions {
   customRuleSets?: CustomRuleSet[];
   proxyGroupAdvanced?: Record<string, ProxyGroupAdvancedConfig>;
   builtinRuleEdits?: BuiltinRuleEdits;
-  // 国内服务 GeoIP 规则是否使用 no-resolve（默认 true；关闭可提升命中率但可能造成 DNS 泄露）
+  // 国内服务 GeoIP 规则是否使用 no-resolve（默认 false；cn-ip 已后置到所有域名规则之后，配合海外 DoH 不会向国内 DNS 泄露）
   cnIpNoResolve?: boolean;
-  // 实验性：为“国内服务”额外启用 cn（geosite/cn.mrs），并将其规则后置（放到 global 之后）
+  // 为“国内服务”额外启用 cn 完整域名（geosite/cn.mrs），与 geolocation-cn 互补并排在海外服务规则之前
   experimentalCnUseCnRuleSet?: boolean;
   proxyGroupNameOverrides?: Record<string, string>;
   ruleOrder?: string[];

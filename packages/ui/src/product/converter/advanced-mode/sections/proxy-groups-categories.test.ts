@@ -300,7 +300,16 @@ describe("ProxyGroupsCategories", () => {
       })
     );
 
-    mocks.captures.dropdownItems[0].onClick();
+    const mirrorItem = mocks.captures.dropdownItems.find((item) => item.className?.includes("flex-col"));
+    expect(mirrorItem).toBeDefined();
+    mirrorItem.onClick();
+    expect(mocks.store.setRuleProviderBaseUrl).toHaveBeenCalledWith(
+      "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo"
+    );
+
+    const restoreItem = mocks.captures.dropdownItems.find((item) => item.className === "text-xs");
+    expect(restoreItem).toBeDefined();
+    restoreItem.onClick();
     expect(mocks.store.restoreHiddenProxyGroup).toHaveBeenCalledWith("fallback");
     expect(stateMock.setters[0]).toHaveBeenCalledWith(expect.any(Function));
     expect(mocks.captures.customRulesRendered).toBe(true);
