@@ -1,5 +1,12 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { createRulesProductApi } from "./api-adapter";
+import {
+  createRulesProductApi,
+  getActiveProductApiAdapter,
+  ProductApiAdapterProvider,
+  useProductApiAdapter,
+} from "./api-adapter";
 
 describe("createRulesProductApi", () => {
   it.each([undefined, "/custom/detect"])("posts rule detection to the configured endpoint: %s", async (endpoint) => {
@@ -79,6 +86,7 @@ describe("createRulesProductApi", () => {
     });
 
     await api.searchRules?.({ keyword: "x", page: 1, size: 1 });
+    await api.searchRules?.({ keyword: "", category: "ai", page: 1, size: 20 });
     await api.loadCnCandidateRules?.({ moduleIds: [], excludedRuleKeys: [] });
 
     expect(fetchImpl).toHaveBeenNthCalledWith(
@@ -88,8 +96,49 @@ describe("createRulesProductApi", () => {
     );
     expect(fetchImpl).toHaveBeenNthCalledWith(
       2,
+      "/custom/search?keyword=&page=1&size=20&category=ai",
+      expect.objectContaining({ cache: "no-store" })
+    );
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      3,
       "/custom/cn?",
       expect.objectContaining({ cache: "no-store" })
     );
+  });
+
+  it("falls back to global fetch, empty payload defaults, and adapter context providers", async () => {
+    const globalFetch = vi.fn(async () => new Response(JSON.stringify({}))) as unknown as typeof fetch;
+    vi.stubGlobal("fetch", globalFetch);
+    try {
+      const api = createRulesProductApi();
+      await expect(api.getTotalRules?.()).resolves.toBe(0);
+      await expect(api.searchRules?.({ keyword: "empty", page: 1, size: 5 })).resolves.toEqual({
+        items: [],
+        totalRules: 0,
+        totalMatched: undefined,
+        source: undefined,
+      });
+      await expect(api.loadCnCandidateRules?.({ moduleIds: [], excludedRuleKeys: [] })).resolves.toEqual([]);
+      expect(globalFetch).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const customAdapter = { rules: createRulesProductApi({ fetchImpl: globalFetch }) };
+    let observedAdapter: unknown;
+    function Consumer() {
+      observedAdapter = useProductApiAdapter();
+      return React.createElement("span", null, "ok");
+    }
+
+    renderToStaticMarkup(
+      React.createElement(ProductApiAdapterProvider, { adapter: customAdapter }, React.createElement(Consumer))
+    );
+    expect(observedAdapter).toBe(customAdapter);
+
+    renderToStaticMarkup(
+      React.createElement(ProductApiAdapterProvider, null, React.createElement(Consumer))
+    );
+    expect(getActiveProductApiAdapter()).toBeDefined();
   });
 });

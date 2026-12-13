@@ -131,19 +131,30 @@ function normalizeBuiltinRuleEdit(item: unknown): BuiltinRuleEdit | null {
 
 const LEGACY_BUILTIN_RULE_KEY_ALIASES: Record<string, string> = {
   "module:ai:category-ai-chat-!cn": "module:ai:category-ai-!cn",
+  "module:social-other:tiktok": "module:tiktok:tiktok",
 };
+
+const RETIRED_BUILTIN_RULE_KEYS = new Set<string>([
+  "module:cn:google@cn",
+]);
 
 export function normalizeBuiltinRuleKey(rawKey: string): string {
   const key = rawKey.trim();
   return LEGACY_BUILTIN_RULE_KEY_ALIASES[key] ?? key;
 }
 
+export function isRetiredBuiltinRuleKey(rawKey: string): boolean {
+  return RETIRED_BUILTIN_RULE_KEYS.has(normalizeBuiltinRuleKey(rawKey));
+}
+
 export function normalizeBuiltinRuleEdits(value: unknown): BuiltinRuleEdits {
   if (!isRecord(value)) return {};
   const out: BuiltinRuleEdits = {};
   for (const [rawKey, rawEdit] of Object.entries(value)) {
-    const key = normalizeBuiltinRuleKey(rawKey);
-    if (!key) continue;
+    const trimmedKey = rawKey.trim();
+    const key = normalizeBuiltinRuleKey(trimmedKey);
+    if (!key || isRetiredBuiltinRuleKey(key)) continue;
+    if (trimmedKey !== key && key in out) continue;
     const edit = normalizeBuiltinRuleEdit(rawEdit);
     if (!edit) continue;
     out[key] = edit;

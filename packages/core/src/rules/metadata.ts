@@ -1,4 +1,5 @@
 export {
+  buildGeoxUrlsFromRuleProviderBaseUrl,
   DEFAULT_RULE_PROVIDER_BASE_URL,
   KNOWN_RULE_PROVIDER_BASE_URLS,
   migrateLegacyRuleProviderBaseUrl,

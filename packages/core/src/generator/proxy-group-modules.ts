@@ -26,7 +26,7 @@ export interface ProxyGroupModule {
   id: string;
   name: string;
   emoji: string;
-  category: "core" | "service" | "media" | "social" | "game" | "tech" | "finance" | "other";
+  category: "core" | "ai" | "service" | "media" | "social" | "game" | "tech" | "finance" | "other";
   description: string;
   groupType: ProxyGroupGroupType;
   rules: ProxyGroupRule[];
@@ -87,7 +87,6 @@ export const PROXY_GROUP_MODULES: ProxyGroupModule[] = [
       // 必须排在对应服务规则之前，否则会被 Apple/微软/Steam 等分组抢先命中走代理。
       { id: "apple@cn", name: "Apple 国内", behavior: "domain", path: "geosite/apple@cn.mrs" },
       { id: "microsoft@cn", name: "微软国内", behavior: "domain", path: "geosite/microsoft@cn.mrs" },
-      { id: "google@cn", name: "谷歌国内", behavior: "domain", path: "geosite/google@cn.mrs" },
       { id: "steam@cn", name: "Steam 国内", behavior: "domain", path: "geosite/steam@cn.mrs" },
       { id: "category-games@cn", name: "游戏国内", behavior: "domain", path: "geosite/category-games@cn.mrs" },
       { id: "amazon@cn", name: "亚马逊国内", behavior: "domain", path: "geosite/amazon@cn.mrs" },
@@ -116,12 +115,12 @@ export const PROXY_GROUP_MODULES: ProxyGroupModule[] = [
     rules: [],
   },
 
-  // ==================== 常用服务 ====================
+  // ==================== AI 服务 ====================
   {
     id: "ai",
     name: "🤖 AI 服务",
     emoji: "🤖",
-    category: "service",
+    category: "ai",
     description: "ChatGPT、Claude、Copilot 等",
     groupType: "select",
     rules: [
@@ -134,22 +133,13 @@ export const PROXY_GROUP_MODULES: ProxyGroupModule[] = [
     id: "gemini",
     name: "✨ Gemini",
     emoji: "✨",
-    category: "service",
+    category: "ai",
     description: "Google Gemini (Bard) 等",
     groupType: "select",
     rules: [{ id: "google-gemini", name: "Google Gemini", behavior: "domain", path: "geosite/google-gemini.mrs" }],
   },
-  {
-    id: "youtube",
-    name: "📹 油管视频",
-    emoji: "📹",
-    category: "service",
-    description: "YouTube 视频、YouTube Music",
-    groupType: "select",
-    rules: [
-      { id: "youtube", name: "YouTube", behavior: "domain", path: "geosite/youtube.mrs" },
-    ],
-  },
+
+  // ==================== 常用服务 ====================
   {
     id: "google",
     name: "🔍 谷歌服务",
@@ -238,14 +228,24 @@ export const PROXY_GROUP_MODULES: ProxyGroupModule[] = [
     ],
   },
   {
+    id: "tiktok",
+    name: "🎵 TikTok",
+    emoji: "🎵",
+    category: "social",
+    description: "TikTok 短视频与直播",
+    groupType: "select",
+    rules: [
+      { id: "tiktok", name: "TikTok", behavior: "domain", path: "geosite/tiktok.mrs" },
+    ],
+  },
+  {
     id: "social-other",
     name: "💬 其他社交",
     emoji: "💬",
     category: "social",
-    description: "TikTok、Line、Reddit",
+    description: "Line、Reddit、LinkedIn 等",
     groupType: "select",
     rules: [
-      { id: "tiktok", name: "TikTok", behavior: "domain", path: "geosite/tiktok.mrs" },
       { id: "line", name: "Line", behavior: "domain", path: "geosite/line.mrs" },
       { id: "reddit", name: "Reddit", behavior: "domain", path: "geosite/reddit.mrs" },
       { id: "linkedin", name: "LinkedIn", behavior: "domain", path: "geosite/linkedin.mrs" },
@@ -256,6 +256,17 @@ export const PROXY_GROUP_MODULES: ProxyGroupModule[] = [
   },
 
   // ==================== 流媒体 ====================
+  {
+    id: "youtube",
+    name: "📹 油管视频",
+    emoji: "📹",
+    category: "media",
+    description: "YouTube 视频、YouTube Music",
+    groupType: "select",
+    rules: [
+      { id: "youtube", name: "YouTube", behavior: "domain", path: "geosite/youtube.mrs" },
+    ],
+  },
   {
     id: "netflix",
     name: "🎬 奈飞",
@@ -284,7 +295,7 @@ export const PROXY_GROUP_MODULES: ProxyGroupModule[] = [
     name: "📺 欧美流媒体",
     emoji: "📺",
     category: "media",
-    description: "HBO、Hulu、Prime Video",
+    description: "HBO、Hulu、Prime Video、Spotify、Twitch",
     groupType: "select",
     rules: [
       { id: "hbo", name: "HBO", behavior: "domain", path: "geosite/hbo.mrs" },

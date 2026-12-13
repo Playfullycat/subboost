@@ -4,6 +4,7 @@
 
 import type { TemplateConfig, TemplateType } from "@subboost/core/types/config";
 import { PROXY_GROUP_MODULES, getModulesForTemplate } from "../generator/proxy-groups";
+import { DEFAULT_ENABLE_CN_RULE_SET } from "../generator/rules";
 
 /**
  * 精简版模板
@@ -53,6 +54,18 @@ export const TEMPLATES: Record<TemplateType, TemplateConfig> = {
   full: FULL_TEMPLATE,
 };
 
+export function countTemplateRules(
+  groups: readonly string[],
+  enableCnRuleSet: boolean = DEFAULT_ENABLE_CN_RULE_SET
+): number {
+  return (
+    groups.reduce((acc, groupId) => {
+      const proxyMod = PROXY_GROUP_MODULES.find((m) => m.id === groupId);
+      return acc + (proxyMod?.rules.length || 0);
+    }, 0) + (enableCnRuleSet && groups.includes("cn") ? 1 : 0)
+  );
+}
+
 /**
  * 获取模板列表
  */
@@ -64,18 +77,14 @@ export function getTemplateList(): Array<{
   ruleCount: number;
 }> {
   return Object.values(TEMPLATES).map((t) => {
-    // 计算规则数量
-    const ruleCount = t.groups.reduce((acc, groupId) => {
-      const proxyMod = PROXY_GROUP_MODULES.find((m) => m.id === groupId);
-      return acc + (proxyMod?.rules.length || 0);
-    }, 0);
-    
+    const ruleCount = countTemplateRules(t.groups);
+
     return {
       id: t.id,
       name: t.name,
       description: t.description,
       groupCount: t.groups.length,
-      ruleCount: ruleCount,
+      ruleCount,
     };
   });
 }

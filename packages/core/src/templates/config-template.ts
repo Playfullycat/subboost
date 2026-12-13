@@ -8,6 +8,7 @@ import { resolveProxyGroupAdvancedModeEnabled } from "@subboost/core/proxy-group
 import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
 import { normalizeProxyGroupTargetRef } from "@subboost/core/proxy-group-targets";
 import {
+  isRetiredBuiltinRuleKey,
   isValidRuleSetPathOrUrl,
   isValidRuleSetFormatBehavior,
   normalizeBuiltinRuleKey,
@@ -420,6 +421,7 @@ function parseBuiltinRuleEdits(value: unknown): { ok: true; value: true } | { ok
   if (!isRecord(value)) return invalid("builtinRuleEdits 必须是对象");
   for (const [rawKey, rawEdit] of Object.entries(value)) {
     const key = normalizeBuiltinRuleKey(rawKey);
+    if (isRetiredBuiltinRuleKey(key)) continue;
     if (!BUILTIN_RULE_KEYS.has(key)) return invalid("builtinRuleEdits 包含未知内置规则");
     if (!isRecord(rawEdit)) return invalid("builtinRuleEdits 的值必须是对象");
     if ("target" in rawEdit) {

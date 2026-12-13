@@ -1,39 +1,37 @@
-# SubBoost v2.17.0
+# SubBoost v2.18.0
 
 基于上游 [SubBoost/subboost](https://github.com/SubBoost/subboost) v2.11.0 的分支版本。
 
 ## 中文
 
-### 默认 DNS、嗅探与 Geo 配置优化
+### 默认 DNS 与 Geo 下载优化
 
-- **防引导 DNS 污染**：默认海外 `nameserver` 改为纯 IP 形态 DoH（`https://1.1.1.1/dns-query`、`https://8.8.8.8/dns-query`），不再经由国内 `default-nameserver` 解析海外 DoH 域名。
-- **内网与国内策略对齐**：`nameserver-policy` 将 `geosite:private` 拆分至 `system`，并将国内策略扩展覆盖 `geolocation-cn`、`cn` 及 Apple / 微软 / 谷歌 / Steam / 游戏 / 亚马逊 `@cn` 专属域名；默认开启 `direct-nameserver-follow-policy: true`，用户按注释追加的内网 DNS 策略可直接在直连出站生效。
-- **基础体验增强**：默认开启 `cache-algorithm: arc`、`use-system-hosts: true`、`profile.store-fake-ip: true`，补齐 Web 端默认路径缺失的 `geodata-mode: true`、`geo-auto-update: true`、`geodata-loader: memconservative` 与 `geo-update-interval: 24`。
-- **精简 Fake-IP 过滤与保护 Sniffer**：`fake-ip-filter` 新增 `geosite:connectivity-check` 及局域网/连通性检测项，清理已停服和冗余条目；`sniffer` 新增 `force-dns-mapping: true` 与 `skip-domain: ["Mijia Cloud", "+.push.apple.com"]`。
-- **存量自动升级**：保留 v2.12 之前（V1）与 v2.13–v2.16（V2）未改动默认配置的自动迁移基线，自定义配置不受影响。
+- **域名型海外 DoH 配合静态 hosts 引导。** 默认海外 `nameserver` 改为 `https://dns.cloudflare.com/dns-query` 与 `https://dns.google/dns-query`，并在顶层配置 `hosts` 映射与 `dns.use-hosts: true`。该组合跳过国内 `default-nameserver` 引导解析，同时在精简版或标准版将兜底分组改为 `DIRECT` 时，海外 DoH 仍能按域名命中 `geolocation-!cn` 走代理。
+- **移除默认 `google@cn` 直连。** 默认 `cn` 分组与 `DEFAULT_CN_DNS_POLICY_KEY` 不再内置 `google@cn`，避免 `www.gstatic.com`、`ssl.gstatic.com`、`fonts.gstatic.com` 与 `recaptcha.net` 走直连并与谷歌主站出口分裂。需要直连时仍可在中国相关子规则集中手动开启。
+- **Geo 镜像同步与减负。** `geox-url` 现根据用户选定的 `ruleProviderBaseUrl` 镜像自动派生，不再固定写死 `testingcf.jsdelivr.net`。同时移除了无收益的 `geodata-mode: true`，保留 `geo-auto-update: true` 与 `geodata-loader: memconservative`，减少约 9 MB 的 GeoIP 下载体积与解析内存峰值。
+- **存量自动升级。** 未自定义过的 v2.17.0 默认 DNS 与基础配置 YAML 会通过 V3 基线自动升级，并兼容旧模板中的 `module:cn:google@cn` 与 `module:social-other:tiktok` 规则编辑键。
 
-### 默认规则顺序与规则集优化
+### 分流分组、模板与规则库分类优化
 
-- **规则优先级修正**：默认顺序调整为 `私有网络 → 自定义规则 → 广告拦截 → 国内域名 → 具体海外服务（GitHub / 主机游戏位于微软前，Apple TV+ 位于苹果前）→ 云服务 → 非中国域名 → 国内 IP → 兜底`。自定义规则可直接覆盖广告误杀，云服务（含 `cloudflare-ip`）与微软规则不再抢占具体业务组。
-- **AI 规则集更新**：`🤖 AI 服务` 默认规则集升级为上游规范名 `geosite/category-ai-!cn.mrs`（同时兼容归一化旧规则键 `module:ai:category-ai-chat-!cn`），规则库索引补充 `category-ai-!cn` 与 `connectivity-check`。
-- **规则集镜像快捷切换**：高级模式「规则集 URL」新增镜像一键切换（jsDelivr Cloudflare / Fastly / Gcore 镜像及 GitHub 原始地址），同时修正了国内规则与 `cn-ip no-resolve` 的过时提示文案。
+- **分组分类调整与独立 TikTok 分组。** 代理组新增独立的 `AI 服务` 分类收纳 `ai` 与 `gemini`，将 `youtube` 归入 `流媒体`，补充 `欧美流媒体` 对 Spotify 和 Twitch 的说明，并将封锁香港 IP 的 `tiktok` 从 `其他社交` 拆为独立分组。`standard` 模板默认新增 `tiktok` 与 `netflix`。
+- **规则计数对齐与文案修正。** 模板列表与国内服务卡片现将默认开启的 `geosite/cn.mrs` 计入规则数，去掉过时的 `"实验性"` 徽章，并修正了 `Gemini 分流说明`。
+- **三层规则索引与分类快捷筛选。** 规则搜索自动合并内置预设模块规则并按命名规律归类远程规则，清理失效的 `github@ads` 与倒置的 `@!cn` 分类，补齐 `cursor`、`deepseek`、`xai`、`huggingface`、`apple-music`、`tailscale`、`okx`、`bybit` 等现代规则中文索引，并在规则库搜索栏下方提供分类快捷筛选芯片。
 
-升级提示：执行 `docker compose pull && docker compose up -d` 即可，数据不受影响；客户端更新一次订阅即可应用新默认配置（未自定义过基础/DNS 配置的存量订阅会自动升级）。
+升级步骤：运行 `docker compose pull && docker compose up -d`，数据不受影响。客户端刷新一次订阅即可应用新默认配置。
 
 ## English
 
-### Default DNS, Sniffer, and Geo Improvements
+### Default DNS and Geo downloads
 
-- **Eliminate bootstrap DNS poisoning**: overseas `nameserver` now defaults to IP-based DoH (`https://1.1.1.1/dns-query`, `https://8.8.8.8/dns-query`), bypassing domestic `default-nameserver` lookups for overseas DoH hostnames.
-- **Aligned private & China DNS policies**: `nameserver-policy` splits `geosite:private` to `system` and aligns domestic resolution with `geolocation-cn`, `cn`, and China-only `@cn` lists (Apple, Microsoft, Google, Steam, games, Amazon); `direct-nameserver-follow-policy: true` is now enabled so custom intranet DNS policies work on direct traffic.
-- **Better defaults & Geo auto-updates**: enabled `cache-algorithm: arc`, `use-system-hosts: true`, `profile.store-fake-ip: true`, and restored `geodata-mode: true`, `geo-auto-update: true`, `geodata-loader: memconservative`, and `geo-update-interval: 24` in the default base YAML.
-- **Cleaner Fake-IP filter & Sniffer safeguards**: added `geosite:connectivity-check` and LAN/connectivity entries to `fake-ip-filter` while pruning defunct entries; added `force-dns-mapping: true` and `skip-domain: ["Mijia Cloud", "+.push.apple.com"]` to `sniffer`.
-- **Smooth upgrades**: untouched pre-2.13 (V1) and 2.13–2.16 (V2) default configs upgrade automatically without touching customized configs.
+- **Domain-based overseas DoH with static hosts bootstrap.** Overseas `nameserver` now defaults to `https://dns.cloudflare.com/dns-query` and `https://dns.google/dns-query`, backed by top-level static `hosts` entries and `dns.use-hosts: true`. Lookups skip domestic `default-nameserver` bootstrap queries and stay proxied via `geolocation-!cn` even when `final` is switched to `DIRECT` in minimal or standard templates.
+- **Removed default `google@cn` direct routing.** `google@cn` is no longer included in the default `cn` group or `DEFAULT_CN_DNS_POLICY_KEY`, preventing `gstatic.com` assets and `recaptcha.net` from splitting onto direct connections. Users who want `google@cn` can still add it from the China candidate list.
+- **Synced Geo mirrors and lower memory overhead.** `geox-url` now derives its release mirror from the selected `ruleProviderBaseUrl` instead of hardcoding `testingcf.jsdelivr.net`. Default configs drop `geodata-mode: true` while keeping `geo-auto-update: true` and `geodata-loader: memconservative`, cutting about 9 MB from GeoIP downloads.
+- **Automatic legacy migration.** Untouched v2.17.0 default DNS and base YAML configs upgrade automatically through the V3 baseline, and saved templates with `module:cn:google@cn` or `module:social-other:tiktok` keys remain valid.
 
-### Rule Order, AI Ruleset, and Mirror Switcher
+### Proxy group categories, templates, and rule search
 
-- **Fixed rule precedence**: default order is now `private → custom rules → ads → China domains → specific overseas services (GitHub / console gaming ahead of Microsoft, Apple TV+ ahead of Apple) → cloud → non-China → China IP → final`, allowing custom rules to whitelist ad false positives and preventing cloud/Microsoft rules from shadowing specific services.
-- **Updated AI ruleset**: `🤖 AI 服务` now uses canonical `geosite/category-ai-!cn.mrs` (with backward-compatible normalization for `module:ai:category-ai-chat-!cn`), and the rule database index adds `category-ai-!cn` and `connectivity-check`.
-- **Mirror presets & updated help text**: Advanced Mode now offers one-click switching between jsDelivr mirrors (Cloudflare / Fastly / Gcore) and GitHub raw URLs, and outdated UI help text for `geosite/cn.mrs` and `cn-ip no-resolve` has been corrected.
+- **Cleaner categories and dedicated TikTok group.** Proxy groups add a dedicated `AI 服务` category for `ai` and `gemini`, move `youtube` into `流媒体`, list Spotify and Twitch in `欧美流媒体`, and split `tiktok` out of `其他社交` into its own group. The `standard` template now enables `tiktok` and `netflix`.
+- **Accurate rule counts and updated guidance.** Template summaries and the `cn` group card now count default-enabled `geosite/cn.mrs`, remove its stale experimental badge, and clarify Gemini routing behavior under `category-ai-!cn`.
+- **Three-tier rule indexing and category filter chips.** Rule search merges builtin preset rules, classifies remote rules by naming conventions, removes dead `github@ads`, fixes `@!cn` categories, adds modern Chinese aliases (`cursor`, `deepseek`, `xai`, `huggingface`, `apple-music`, `tailscale`, `okx`, `bybit`), and adds quick category filter chips below the rule library search input.
 
-Upgrade note: run `docker compose pull && docker compose up -d`; your data is unaffected. Refresh the subscription in your client to pick up the updated defaults (untouched saved default DNS/base configs upgrade automatically).
+Upgrade steps: run `docker compose pull && docker compose up -d`. Refresh your subscription once in your client to apply the updated defaults.

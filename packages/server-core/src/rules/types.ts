@@ -1,5 +1,5 @@
 import type { CnCandidateParent, CnRuleCandidate } from "@subboost/core/rules/cn-candidate-utils";
-import type { RuleSetInfo } from "@subboost/core/rules/metadata";
+import type { RuleCategory, RuleSetInfo } from "@subboost/core/rules/metadata";
 
 export type GitTreeEntry = {
   path: string;
@@ -34,6 +34,7 @@ export type RuleSearchType = RemoteRuleType | "all";
 export type RuleSearchResult = {
   items: VerifiedRuleSetInfo[];
   keyword: string;
+  category?: RuleCategory;
   type: RuleSearchType;
   page: number;
   size: number;

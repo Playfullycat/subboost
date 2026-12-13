@@ -5,6 +5,9 @@ import {
   buildRuleCatalogDiff,
   createRuleCatalogService,
   extractRemoteRuleNames,
+  getFeaturedRuleByPath,
+  inferRemoteRuleCategory,
+  normalizeRuleSearchCategory,
   normalizeRuleSearchType,
   parseCnRuleCandidateQuery,
   RuleIndexUnavailableError,
@@ -295,6 +298,164 @@ describe("rule catalog service", () => {
         category: "other",
       }),
     ]);
+  });
+
+  it("normalizes search categories, resolves 3-tier metadata, and infers remote categories", () => {
+    expect(normalizeRuleSearchCategory(" ai ")).toBe("ai");
+    expect(normalizeRuleSearchCategory("media")).toBe("media");
+    expect(normalizeRuleSearchCategory("")).toBeUndefined();
+    expect(normalizeRuleSearchCategory("   ")).toBeUndefined();
+    expect(normalizeRuleSearchCategory(null)).toBeUndefined();
+    expect(normalizeRuleSearchCategory(undefined)).toBeUndefined();
+    expect(normalizeRuleSearchCategory("bogus")).toBeUndefined();
+    expect(normalizeRuleSearchCategory("toString")).toBeUndefined();
+
+    const featured = getFeaturedRuleByPath(
+      [
+        {
+          id: "openai",
+          name: "openai",
+          nameZh: "OpenAI 精选",
+          category: "ai",
+          behavior: "domain",
+          format: "mrs",
+          url: "https://example.com/geosite/openai.mrs",
+        },
+        {
+          id: "ignored-curated",
+          name: "ignored",
+          nameZh: "Ignored",
+          category: "other",
+          behavior: "domain",
+          format: "mrs",
+          url: "https://example.com/not-mrs.txt",
+        },
+      ],
+      [
+        {
+          id: "ai-mod",
+          name: "AI",
+          emoji: "🤖",
+          category: "ai",
+          description: "AI",
+          groupType: "select",
+          rules: [
+            { id: "openai", name: "OpenAI 预设", behavior: "domain", path: "geosite/openai.mrs" },
+            { id: "module-only", name: "仅模块域名", behavior: "domain", path: "geosite/module-only.mrs" },
+            { id: "module-ip", name: "仅模块IP", behavior: "ipcidr", path: "geoip/module-ip.mrs" },
+            { id: "bad-path", name: "无效路径", behavior: "domain", path: "invalid.txt" },
+          ],
+        },
+      ]
+    );
+
+    expect(featured.get("geosite/openai.mrs")?.nameZh).toBe("OpenAI 精选");
+    expect(featured.get("geosite/module-only.mrs")).toMatchObject({
+      id: "module-only",
+      name: "module-only",
+      nameZh: "仅模块域名",
+      category: "ai",
+      behavior: "domain",
+      format: "mrs",
+    });
+    expect(featured.get("geoip/module-ip.mrs")).toMatchObject({
+      id: "module-ip-ip",
+      name: "module-ip",
+      nameZh: "仅模块IP",
+      category: "ai",
+      behavior: "ipcidr",
+      format: "mrs",
+    });
+    expect(featured.has("invalid.txt")).toBe(false);
+
+    expect(inferRemoteRuleCategory("geoip", "private")).toBe("privacy");
+    expect(inferRemoteRuleCategory("geoip", "CN")).toBe("cn");
+    expect(inferRemoteRuleCategory("geoip", "jp")).toBe("geo");
+    expect(inferRemoteRuleCategory("geoip", "subboost-remote-only")).toBe("other");
+
+    expect(inferRemoteRuleCategory("geosite", "custom@ads")).toBe("ads");
+    expect(inferRemoteRuleCategory("geosite", "category-ads-extra")).toBe("ads");
+    expect(inferRemoteRuleCategory("geosite", "category-ai-extra")).toBe("ai");
+    expect(inferRemoteRuleCategory("geosite", "vendor@cn")).toBe("cn");
+    expect(inferRemoteRuleCategory("geosite", "vendor-cn")).toBe("cn");
+    expect(inferRemoteRuleCategory("geosite", "geolocation-eu")).toBe("geo");
+    expect(inferRemoteRuleCategory("geosite", "tld-jp")).toBe("geo");
+    expect(inferRemoteRuleCategory("geosite", "category-games-extra")).toBe("game");
+    expect(inferRemoteRuleCategory("geosite", "category-scholar-extra")).toBe("edu");
+    expect(inferRemoteRuleCategory("geosite", "category-education-extra")).toBe("edu");
+    expect(inferRemoteRuleCategory("geosite", "category-media-extra")).toBe("media");
+    expect(inferRemoteRuleCategory("geosite", "category-entertainment-extra")).toBe("media");
+    expect(inferRemoteRuleCategory("geosite", "category-social-media-extra")).toBe("social");
+    expect(inferRemoteRuleCategory("geosite", "category-dev-extra")).toBe("tech");
+    expect(inferRemoteRuleCategory("geosite", "category-finance-extra")).toBe("finance");
+    expect(inferRemoteRuleCategory("geosite", "category-bank-extra")).toBe("finance");
+    expect(inferRemoteRuleCategory("geosite", "category-shopping-extra")).toBe("shopping");
+    expect(inferRemoteRuleCategory("geosite", "category-ecommerce-extra")).toBe("shopping");
+    expect(inferRemoteRuleCategory("geosite", "category-news-extra")).toBe("news");
+    expect(inferRemoteRuleCategory("geosite", "subboost-remote-only")).toBe("other");
+  });
+
+  it("filters by category and sorts featured rules ahead of uncurated remote rules when browsing", async () => {
+    const service = createRuleCatalogService({
+      fetchImpl: createTreeFetch([
+        "geosite/category-ai-alpha.mrs",
+        "geosite/category-ai-zeta.mrs",
+        "geosite/google-gemini.mrs",
+        "geosite/openai.mrs",
+        "geosite/netflix.mrs",
+        "geoip/de.mrs",
+        "geoip/zz.mrs",
+      ]),
+    });
+
+    const browsedAi = await service.searchRules({
+      keyword: "  ",
+      category: "ai",
+      page: 1,
+      size: 20,
+    });
+    expect(browsedAi.category).toBe("ai");
+    expect(browsedAi.totalMatched).toBe(4);
+    expect(browsedAi.items.map((item) => item.id)).toEqual([
+      "google-gemini",
+      "openai",
+      "category-ai-alpha",
+      "category-ai-zeta",
+    ]);
+
+    const filteredAi = await service.searchRules({
+      keyword: "zeta",
+      category: "ai",
+      page: 1,
+      size: 20,
+    });
+    expect(filteredAi.category).toBe("ai");
+    expect(filteredAi.items.map((item) => item.id)).toEqual(["category-ai-zeta"]);
+
+    const browsedGeo = await service.searchRules({
+      keyword: "",
+      category: "geo",
+      type: "geoip",
+      page: 1,
+      size: 20,
+    });
+    expect(browsedGeo.items.map((item) => item.id)).toEqual(["de-ip", "zz-ip"]);
+
+    const invalidCategoryEmpty = await service.searchRules({
+      keyword: "",
+      category: "invalid" as never,
+      page: 1,
+      size: 20,
+    });
+    expect(invalidCategoryEmpty.items).toEqual([]);
+    expect("category" in invalidCategoryEmpty).toBe(false);
+
+    const keywordOnly = await service.searchRules({
+      keyword: "netflix",
+      page: 1,
+      size: 20,
+    });
+    expect("category" in keywordOnly).toBe(false);
   });
 
   it("discovers CN candidates only from remote variants that exist", async () => {

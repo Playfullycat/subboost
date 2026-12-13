@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   buildCnRuleCandidateResponse: vi.fn((value) => value),
   buildCnRuleCandidateUnavailableResponse: vi.fn(() => ({ source: "unavailable" })),
   getCnRuleCandidateDiscovery: vi.fn(),
+  normalizeRuleSearchCategory: vi.fn(() => undefined),
   normalizeRuleSearchType: vi.fn(() => "all"),
   parseCnRuleCandidateQuery: vi.fn(() => ({
     moduleIds: ["google"],
@@ -31,6 +32,7 @@ vi.mock("@subboost/core/api/pagination", () => ({
 vi.mock("@subboost/server-core/rules", () => ({
   buildCnRuleCandidateResponse: mocks.buildCnRuleCandidateResponse,
   buildCnRuleCandidateUnavailableResponse: mocks.buildCnRuleCandidateUnavailableResponse,
+  normalizeRuleSearchCategory: mocks.normalizeRuleSearchCategory,
   normalizeRuleSearchType: mocks.normalizeRuleSearchType,
   parseCnRuleCandidateQuery: mocks.parseCnRuleCandidateQuery,
   RuleIndexUnavailableError: mocks.RuleIndexUnavailableError,

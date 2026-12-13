@@ -4,8 +4,10 @@ import { generateRules } from "./rules";
 import {
   DEFAULT_CN_DNS_POLICY_KEY,
   DEFAULT_DNS_CONFIG,
+  DEFAULT_DOH_HOSTS,
   LEGACY_DEFAULT_DNS_CONFIG_V1,
   LEGACY_DEFAULT_DNS_CONFIG_V2,
+  LEGACY_DEFAULT_DNS_CONFIG_V3,
   isLegacyDefaultDnsConfig,
 } from "./dns";
 import { loadMihomoYaml } from "@subboost/core/config/yaml-schema";
@@ -14,6 +16,7 @@ import {
   DEFAULT_SUBBOOST_CONFIG,
   LEGACY_DEFAULT_BASE_CONFIG_YAML_V1,
   LEGACY_DEFAULT_BASE_CONFIG_YAML_V2,
+  LEGACY_DEFAULT_BASE_CONFIG_YAML_V3,
   migrateLegacyDefaultBaseConfigYaml,
 } from "@subboost/core/config/defaults";
 import {
@@ -24,6 +27,7 @@ import {
 import {
   DEFAULT_RULE_PROVIDER_BASE_URL,
   RULE_PROVIDER_BASE_URL_PRESETS,
+  buildGeoxUrlsFromRuleProviderBaseUrl,
   migrateLegacyRuleProviderBaseUrl,
 } from "@subboost/core/rules/metadata";
 import { validateSubBoostTemplateConfig } from "@subboost/core/templates/config-template";
@@ -76,7 +80,6 @@ describe("CN direct rule ordering", () => {
       "RULE-SET,geolocation-cn,",
       "RULE-SET,apple@cn,",
       "RULE-SET,microsoft@cn,",
-      "RULE-SET,google@cn,",
       "RULE-SET,steam@cn,",
       "RULE-SET,category-games@cn,",
       "RULE-SET,amazon@cn,",
@@ -86,6 +89,7 @@ describe("CN direct rule ordering", () => {
       expect(index, prefix).toBeGreaterThanOrEqual(0);
       expect(index, prefix).toBeLessThan(firstServiceRule);
     }
+    expect(indexOfRule(list, "RULE-SET,google@cn,")).toBe(-1);
     expect(indexOfRule(list, "RULE-SET,apple@cn,")).toBeLessThan(indexOfRule(list, "RULE-SET,apple,"));
     expect(indexOfRule(list, "RULE-SET,microsoft@cn,")).toBeLessThan(indexOfRule(list, "RULE-SET,microsoft,"));
     expect(indexOfRule(list, "RULE-SET,xbox,")).toBeLessThan(indexOfRule(list, "RULE-SET,microsoft,"));
@@ -141,9 +145,18 @@ describe("cnIpNoResolve persistence migration", () => {
 });
 
 describe("default DNS", () => {
-  it("separates private, CN, and IP-based overseas DoH without fallback", () => {
+  it("separates private, CN, and domain-based overseas DoH with static bootstrap hosts", () => {
+    expect(DEFAULT_CN_DNS_POLICY_KEY).toBe(
+      "geosite:geolocation-cn,cn,apple@cn,microsoft@cn,steam@cn,category-games@cn,amazon@cn"
+    );
+    expect(DEFAULT_CN_DNS_POLICY_KEY).not.toContain("google@cn");
+    expect(DEFAULT_DOH_HOSTS).toEqual({
+      "dns.cloudflare.com": ["1.1.1.1", "1.0.0.1"],
+      "dns.google": ["8.8.8.8", "8.8.4.4"],
+    });
     expect(DEFAULT_DNS_CONFIG).toMatchObject({
       "cache-algorithm": "arc",
+      "use-hosts": true,
       "use-system-hosts": true,
       "respect-rules": true,
       "direct-nameserver-follow-policy": true,
@@ -151,7 +164,7 @@ describe("default DNS", () => {
         "geosite:private": ["system"],
         [DEFAULT_CN_DNS_POLICY_KEY]: ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"],
       },
-      nameserver: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
+      nameserver: ["https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query"],
     });
     expect(DEFAULT_DNS_CONFIG).not.toHaveProperty("fallback");
     expect(DEFAULT_DNS_CONFIG).not.toHaveProperty("fallback-filter");
@@ -160,44 +173,116 @@ describe("default DNS", () => {
   });
 
   it("keeps the editor YAML and the generated default in sync", () => {
-    expect((loadMihomoYaml(DEFAULT_BASE_CONFIG_YAML) as { dns: unknown }).dns).toEqual(DEFAULT_DNS_CONFIG);
+    const parsedDefault = loadMihomoYaml(DEFAULT_BASE_CONFIG_YAML) as {
+      hosts?: unknown;
+      dns?: unknown;
+      "geodata-mode"?: unknown;
+    };
+    expect(parsedDefault.hosts).toEqual(DEFAULT_DOH_HOSTS);
+    expect(parsedDefault.dns).toEqual(DEFAULT_DNS_CONFIG);
+    expect(parsedDefault["geodata-mode"]).toBeUndefined();
     expect(isLegacyDefaultDnsConfig((loadMihomoYaml(LEGACY_DEFAULT_BASE_CONFIG_YAML_V1) as { dns: unknown }).dns)).toBe(true);
     expect(isLegacyDefaultDnsConfig((loadMihomoYaml(LEGACY_DEFAULT_BASE_CONFIG_YAML_V2) as { dns: unknown }).dns)).toBe(true);
+    expect(isLegacyDefaultDnsConfig((loadMihomoYaml(LEGACY_DEFAULT_BASE_CONFIG_YAML_V3) as { dns: unknown }).dns)).toBe(true);
+    expect(isLegacyDefaultDnsConfig(LEGACY_DEFAULT_DNS_CONFIG_V3)).toBe(true);
     expect(isLegacyDefaultDnsConfig(DEFAULT_DNS_CONFIG)).toBe(false);
   });
 
-  it("upgrades untouched V1 and V2 legacy DNS sections and leaves customized DNS alone", () => {
-    const legacyV1 = generateClashConfig({ nodes: [node], userConfig: { dnsYaml: LEGACY_DEFAULT_BASE_CONFIG_YAML_V1 } });
-    expect(legacyV1.dns).toEqual(DEFAULT_DNS_CONFIG);
-    expect(legacyV1["geo-auto-update"]).toBe(true);
-    expect(legacyV1.sniffer?.["skip-domain"]).toEqual(["Mijia Cloud", "+.push.apple.com"]);
+  it("upgrades untouched V1, V2, and V3 legacy DNS sections and leaves customized DNS alone", () => {
+    for (const legacyYaml of [
+      LEGACY_DEFAULT_BASE_CONFIG_YAML_V1,
+      LEGACY_DEFAULT_BASE_CONFIG_YAML_V2,
+      LEGACY_DEFAULT_BASE_CONFIG_YAML_V3,
+    ]) {
+      const upgraded = generateClashConfig({ nodes: [node], userConfig: { dnsYaml: legacyYaml } });
+      expect(upgraded.dns).toEqual(DEFAULT_DNS_CONFIG);
+      expect(upgraded.hosts).toEqual(DEFAULT_DOH_HOSTS);
+      expect(upgraded["geo-auto-update"]).toBe(true);
+      expect(upgraded["geodata-mode"]).toBeUndefined();
+      expect(upgraded.sniffer?.["skip-domain"]).toEqual(["Mijia Cloud", "+.push.apple.com"]);
+      expect(upgraded.profile?.["store-fake-ip"]).toBe(true);
+    }
 
-    const legacyV2 = generateClashConfig({ nodes: [node], userConfig: { dnsYaml: LEGACY_DEFAULT_BASE_CONFIG_YAML_V2 } });
-    expect(legacyV2.dns).toEqual(DEFAULT_DNS_CONFIG);
-    expect(legacyV2["geo-auto-update"]).toBe(true);
-    expect(legacyV2.profile?.["store-fake-ip"]).toBe(true);
+    // Customized base YAML with untouched V2/V3 DNS section still upgrades DNS and injects default DoH hosts
+    const customizedTopLevelWithV2Dns = generateClashConfig({
+      nodes: [node],
+      userConfig: { dnsYaml: `${LEGACY_DEFAULT_BASE_CONFIG_YAML_V2}\nipv6: true` },
+    });
+    expect(customizedTopLevelWithV2Dns.dns).toEqual(DEFAULT_DNS_CONFIG);
+    expect(customizedTopLevelWithV2Dns.hosts).toEqual(DEFAULT_DOH_HOSTS);
+    expect(customizedTopLevelWithV2Dns["geodata-mode"]).toBeUndefined();
+
+    const customizedTopLevelWithV3Dns = generateClashConfig({
+      nodes: [node],
+      userConfig: {
+        dnsYaml: `${LEGACY_DEFAULT_BASE_CONFIG_YAML_V3.replace(/^geodata-mode: true\n/m, "")}\nipv6: true`,
+      },
+    });
+    expect(customizedTopLevelWithV3Dns.dns).toEqual(DEFAULT_DNS_CONFIG);
+    expect(customizedTopLevelWithV3Dns.hosts).toEqual(DEFAULT_DOH_HOSTS);
+    expect(customizedTopLevelWithV3Dns["geodata-mode"]).toBeUndefined();
 
     const customV1 = { ...LEGACY_DEFAULT_DNS_CONFIG_V1, nameserver: ["223.5.5.5"] };
     expect(isLegacyDefaultDnsConfig(customV1)).toBe(false);
     const customV2 = { ...LEGACY_DEFAULT_DNS_CONFIG_V2, nameserver: ["223.5.5.5"] };
     expect(isLegacyDefaultDnsConfig(customV2)).toBe(false);
+    const customV3 = { ...LEGACY_DEFAULT_DNS_CONFIG_V3, nameserver: ["223.5.5.5"] };
+    expect(isLegacyDefaultDnsConfig(customV3)).toBe(false);
     const customized = generateClashConfig({
       nodes: [node],
       userConfig: { dnsYaml: LEGACY_DEFAULT_BASE_CONFIG_YAML_V1.replace(/^  nameserver: .*$/m, "  nameserver: [223.5.5.5]") },
     });
     expect(customized.dns?.nameserver).toEqual(["223.5.5.5"]);
     expect(customized.dns?.fallback).toEqual(LEGACY_DEFAULT_DNS_CONFIG_V1.fallback);
+    expect(customized.hosts).toBeUndefined();
   });
 
-  it("adds mirrored geox-url and geo auto-update settings for geosite DNS policies unless overridden", () => {
-    const legacy = generateClashConfig({ nodes: [node], userConfig: { dnsYaml: LEGACY_DEFAULT_BASE_CONFIG_YAML_V1 } });
-    expect(legacy["geox-url"]).toMatchObject({
-      geosite: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat",
-      asn: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb",
+  it("adds mirrored geox-url, default DoH hosts when needed, and geo auto-update without forcing geodata-mode", () => {
+    const legacy = generateClashConfig({
+      nodes: [node],
+      userConfig: {
+        dnsYaml: LEGACY_DEFAULT_BASE_CONFIG_YAML_V1,
+        ruleProviderBaseUrl: "https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo",
+      },
     });
-    expect(legacy["geodata-mode"]).toBe(true);
+    expect(legacy["geox-url"]).toEqual({
+      geoip: "https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat",
+      geosite: "https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat",
+      mmdb: "https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb",
+      asn: "https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb",
+    });
+    expect(legacy["geodata-mode"]).toBeUndefined();
     expect(legacy["geo-auto-update"]).toBe(true);
     expect(legacy["geodata-loader"]).toBe("memconservative");
+
+    const customDnsUsingGoogleDoh = generateClashConfig({
+      nodes: [node],
+      userConfig: {
+        dnsYaml: [
+          "dns:",
+          "  enable: true",
+          '  nameserver: [223.5.5.5, 123, "https://DNS.GOOGLE/dns-query#h3=true"]',
+          '  fake-ip-filter: ["geosite:private"]',
+        ].join("\n"),
+      },
+    });
+    expect(customDnsUsingGoogleDoh.hosts).toEqual(DEFAULT_DOH_HOSTS);
+    expect(customDnsUsingGoogleDoh["geo-auto-update"]).toBe(true);
+    expect(customDnsUsingGoogleDoh["geodata-mode"]).toBeUndefined();
+
+    const customHostsPreserved = generateClashConfig({
+      nodes: [node],
+      userConfig: {
+        dnsYaml: [
+          "hosts:",
+          '  "nas.lan": 192.168.1.10',
+          "dns:",
+          "  enable: true",
+          '  nameserver: ["https://dns.cloudflare.com/dns-query"]',
+        ].join("\n"),
+      },
+    });
+    expect(customHostsPreserved.hosts).toEqual({ "nas.lan": "192.168.1.10" });
 
     const custom = generateClashConfig({
       nodes: [node],
@@ -216,17 +301,25 @@ describe("default DNS", () => {
     expect(disabledAutoUpdate["geo-auto-update"]).toBe(false);
   });
 
-  it("migrates untouched V1 and V2 legacy editor text and keeps the port lines", () => {
-    for (const baseLegacy of [LEGACY_DEFAULT_BASE_CONFIG_YAML_V1, LEGACY_DEFAULT_BASE_CONFIG_YAML_V2]) {
+  it("migrates untouched V1, V2, and V3 legacy editor text and keeps the port lines", () => {
+    for (const baseLegacy of [
+      LEGACY_DEFAULT_BASE_CONFIG_YAML_V1,
+      LEGACY_DEFAULT_BASE_CONFIG_YAML_V2,
+      LEGACY_DEFAULT_BASE_CONFIG_YAML_V3,
+    ]) {
       const legacy = baseLegacy
         .replace(/^mixed-port: .*$/m, "mixed-port: 7899")
         .replace(/^allow-lan: .*$/m, "allow-lan: false");
       const migrated = migrateLegacyDefaultBaseConfigYaml(legacy);
       expect(migrated).toContain("mixed-port: 7899");
       expect(migrated).toContain("allow-lan: false");
-      expect(migrated).toContain("https://1.1.1.1/dns-query");
+      expect(migrated).toContain('hosts:\n  "dns.cloudflare.com": [1.1.1.1, 1.0.0.1]\n  "dns.google": [8.8.8.8, 8.8.4.4]');
+      expect(migrated).toContain("use-hosts: true");
+      expect(migrated).toContain("https://dns.cloudflare.com/dns-query");
       expect(migrated).toContain("direct-nameserver-follow-policy: true");
       expect(migrated).toContain("geo-auto-update: true");
+      expect(migrated).not.toContain("geodata-mode:");
+      expect(migrated).not.toContain("google@cn");
 
       const edited = `${baseLegacy}\nipv6: true`;
       expect(migrateLegacyDefaultBaseConfigYaml(edited)).toBe(edited);
@@ -242,6 +335,35 @@ describe("rule provider download URL", () => {
     expect(migrateLegacyRuleProviderBaseUrl(`${LEGACY_RULE_BASE_URL}/`)).toBe(DEFAULT_RULE_PROVIDER_BASE_URL);
     expect(migrateLegacyRuleProviderBaseUrl("https://rules.example.com")).toBe("https://rules.example.com");
     expect(migrateLegacyRuleProviderBaseUrl(undefined)).toBeUndefined();
+  });
+
+  it("maps rule provider base URLs to matching geox-url release mirrors", () => {
+    expect(buildGeoxUrlsFromRuleProviderBaseUrl()).toEqual({
+      geoip: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat",
+      geosite: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat",
+      mmdb: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb",
+      asn: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb",
+    });
+    expect(buildGeoxUrlsFromRuleProviderBaseUrl("  ///  ")).toEqual(buildGeoxUrlsFromRuleProviderBaseUrl());
+    expect(
+      buildGeoxUrlsFromRuleProviderBaseUrl("https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@META/GEO/")
+    ).toEqual({
+      geoip: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat",
+      geosite: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat",
+      mmdb: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb",
+      asn: "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb",
+    });
+    expect(
+      buildGeoxUrlsFromRuleProviderBaseUrl("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/")
+    ).toEqual({
+      geoip: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/geoip.dat",
+      geosite: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/geosite.dat",
+      mmdb: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/country.mmdb",
+      asn: "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/GeoLite2-ASN.mmdb",
+    });
+    expect(buildGeoxUrlsFromRuleProviderBaseUrl("https://rules.example.com/custom")).toEqual(
+      buildGeoxUrlsFromRuleProviderBaseUrl()
+    );
   });
 
   it("generates providers from the mirror for configs saved with the old default", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_ENABLE_CN_RULE_SET,
   buildGeneratedRuleEntries,
   generateRules,
   hasFullRuleOrderKeys,
@@ -547,11 +548,62 @@ describe("rule generator", () => {
     expect(texts).toContain("RULE-SET,geolocation-!cn,DIRECT");
     expect(texts).toContain("RULE-SET,cn,DIRECT");
     expect(texts).toContain("RULE-SET,geolocation-cn,DIRECT");
+    expect(texts).toContain("MATCH,🐟 漏网之鱼");
     expect(texts.at(-1)).toBe("MATCH,🐟 漏网之鱼");
     expect(persisted).toEqual([
       "module:cn:cn-ip",
       "custom-rule:process",
       "special:experimental-cn",
     ]);
+  });
+
+  it("orders TikTok rules before social-other and migrates legacy TikTok and retired google@cn rule keys", () => {
+    expect(DEFAULT_ENABLE_CN_RULE_SET).toBe(true);
+    const rules = generateRules({
+      enabledModules: ["discord", "tiktok", "social-other", "final"],
+      customRules: [],
+    });
+    expect(rules.indexOf("RULE-SET,discord,🎙️ Discord")).toBeLessThan(rules.indexOf("RULE-SET,tiktok,🎵 TikTok"));
+    expect(rules.indexOf("RULE-SET,tiktok,🎵 TikTok")).toBeLessThan(rules.indexOf("RULE-SET,line,💬 其他社交"));
+
+    const migratedOrder = normalizePersistedRuleOrder({
+      enabledModules: ["cn", "tiktok", "social-other", "final"],
+      customRules: [],
+      ruleOrder: [
+        "module:cn:google@cn",
+        "module:social-other:tiktok",
+        "module:social-other:line",
+      ],
+    });
+    expect(migratedOrder).toEqual(["module:tiktok:tiktok", "module:social-other:line"]);
+
+    // Full-order mode when no canonical neighbor of new custom rules is present in persisted order
+    const appendedEditableOrder = resolveAppliedRuleOrder({
+      enabledModules: ["private", "ad", "tiktok", "final"],
+      customRules: [
+        { id: "c1", type: "DOMAIN-SUFFIX", value: "new.example", target: "DIRECT" },
+      ],
+      builtinRuleEdits: {
+        "module:private:private": { enabled: false },
+        "module:private:private-ip": { enabled: false },
+        "module:ad:category-ads-all": { enabled: false },
+      },
+      ruleOrder: ["module:private:private"],
+    });
+    expect(appendedEditableOrder).toEqual(["custom-rule:c1", "module:tiktok:tiktok"]);
+
+    const allAnchorsDisabledOrder = resolveAppliedRuleOrder({
+      enabledModules: ["private", "ad"],
+      customRules: [
+        { id: "c1", type: "DOMAIN-SUFFIX", value: "new.example", target: "DIRECT" },
+      ],
+      builtinRuleEdits: {
+        "module:private:private": { enabled: false },
+        "module:private:private-ip": { enabled: false },
+        "module:ad:category-ads-all": { enabled: false },
+      },
+      ruleOrder: ["module:private:private"],
+    });
+    expect(allAnchorsDisabledOrder).toEqual(["custom-rule:c1"]);
   });
 });

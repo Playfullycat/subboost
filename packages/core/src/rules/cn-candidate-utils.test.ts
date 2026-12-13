@@ -199,7 +199,9 @@ describe("CN candidate utils", () => {
     );
     expect(buildLocalCnRuleCandidates({ moduleIds: ["google", "apple"] }).map((candidate) => candidate.id)).toEqual([
       "apple-cn",
+      "apple@cn",
       "google-cn",
+      "google@cn",
     ]);
   });
 });

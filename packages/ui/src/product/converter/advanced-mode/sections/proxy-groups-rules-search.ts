@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { RuleSetInfo } from "@subboost/core/rules/metadata";
+import type { RuleCategory, RuleSetInfo } from "@subboost/core/rules/metadata";
 import { useProductApiAdapter } from "@subboost/ui/product/api-adapter";
 import { useProductInteractionAdapter } from "@subboost/ui/product/interactions";
 
@@ -32,6 +32,7 @@ export function useRulesLibrarySearch() {
   const [totalMatched, setTotalMatched] = React.useState<number | null>(null);
   const [totalRules, setTotalRules] = React.useState<number | null>(null);
   const [rulesSearchSource, setRulesSearchSource] = React.useState<RulesSearchSource | null>(null);
+  const [selectedCategory, setSelectedCategory] = React.useState<RuleCategory | null>(null);
   const searchSeqRef = React.useRef(0);
 
   React.useEffect(() => {
@@ -52,7 +53,7 @@ export function useRulesLibrarySearch() {
   React.useEffect(() => {
     const keyword = ruleSearchKeyword.trim();
     const searchSeq = (searchSeqRef.current += 1);
-    if (!keyword) {
+    if (!keyword && !selectedCategory) {
       setSearchResults([]);
       setRulesSearchError(null);
       setRulesSearchLoading(false);
@@ -75,6 +76,7 @@ export function useRulesLibrarySearch() {
       searchRules({
         api: rulesApi,
         keyword,
+        ...(selectedCategory ? { category: selectedCategory } : {}),
         page: 1,
         size: RULES_SEARCH_PAGE_SIZE,
         signal: controller.signal,
@@ -116,17 +118,17 @@ export function useRulesLibrarySearch() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [interactions, ruleSearchKeyword, rulesApi]);
+  }, [interactions, ruleSearchKeyword, rulesApi, selectedCategory]);
 
   const canLoadMore =
-    Boolean(ruleSearchKeyword.trim()) &&
+    (Boolean(ruleSearchKeyword.trim()) || Boolean(selectedCategory)) &&
     typeof totalMatched === "number" &&
     totalMatched > 0 &&
     searchResults.length < totalMatched;
 
   const handleLoadMore = React.useCallback(() => {
     const keyword = ruleSearchKeyword.trim();
-    if (!keyword || !canLoadMore || rulesSearchLoading || rulesSearchLoadingMore) return;
+    if ((!keyword && !selectedCategory) || !canLoadMore || rulesSearchLoading || rulesSearchLoadingMore) return;
 
     const nextPage = rulesSearchPage + 1;
     const searchSeq = searchSeqRef.current;
@@ -137,6 +139,7 @@ export function useRulesLibrarySearch() {
     searchRules({
       api: rulesApi,
       keyword,
+      ...(selectedCategory ? { category: selectedCategory } : {}),
       page: nextPage,
       size: RULES_SEARCH_PAGE_SIZE,
     })
@@ -169,11 +172,21 @@ export function useRulesLibrarySearch() {
         if (searchSeqRef.current !== searchSeq) return;
         setRulesSearchLoadingMore(false);
       });
-  }, [canLoadMore, ruleSearchKeyword, rulesApi, rulesSearchLoading, rulesSearchLoadingMore, rulesSearchPage]);
+  }, [
+    canLoadMore,
+    ruleSearchKeyword,
+    rulesApi,
+    rulesSearchLoading,
+    rulesSearchLoadingMore,
+    rulesSearchPage,
+    selectedCategory,
+  ]);
 
   return {
     ruleSearchKeyword,
     setRuleSearchKeyword,
+    selectedCategory,
+    setSelectedCategory,
     searchResults,
     rulesSearchLoading,
     rulesSearchLoadingMore,
@@ -193,18 +206,26 @@ function isRulesSearchSource(value: unknown): value is RulesSearchSource {
 function searchRules({
   api,
   keyword,
+  category,
   page,
   size,
   signal,
 }: {
   api: ReturnType<typeof useProductApiAdapter>["rules"];
   keyword: string;
+  category?: RuleCategory;
   page: number;
   size: number;
   signal?: AbortSignal;
 }) {
   if (api?.searchRules) {
-    return api.searchRules({ keyword, page, size, signal });
+    return api.searchRules({
+      keyword,
+      ...(category ? { category } : {}),
+      page,
+      size,
+      signal,
+    });
   }
   return Promise.reject(new Error("规则库接口暂不可用"));
 }

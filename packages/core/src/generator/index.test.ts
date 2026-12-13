@@ -651,4 +651,78 @@ describe("generateClashConfig", () => {
     expect(yaml).toContain("proxy-groups:");
     expect(yaml).toContain("rules:");
   });
+
+  it("resolves groupListeners across module, custom, and dialer targets and supports sharedHealthChecks", () => {
+    const baseOptions = {
+      nodes: [ssNode({ name: "Relay" }), ssNode({ name: "Target", server: "target.example.com" })],
+      customProxyGroups: [
+        { id: "c-active", name: "Custom Active", emoji: "", groupType: "select" as const },
+        { id: "c-disabled", name: "Custom Disabled", emoji: "", enabled: false, groupType: "select" as const },
+      ],
+      dialerProxyGroups: [
+        { id: "d-active", name: "Dialer Active", type: "select" as const, relayNodes: ["Relay"], targetNodes: ["Target"] },
+        { id: "d-disabled", name: "Dialer Disabled", type: "select" as const, enabled: false, relayNodes: ["Relay"], targetNodes: ["Target"] },
+      ],
+      userConfig: {
+        sharedHealthChecks: true,
+        enabledGroups: ["select", "auto", "final"],
+        listenerPorts: { Relay: 18000 },
+      },
+    };
+    const config = generateClashConfig({
+      ...baseOptions,
+      groupListeners: [
+        { id: "gl-mod", target: { kind: "module", id: "auto" }, port: 18001 },
+        { id: "gl-custom", target: { kind: "custom", id: "c-active" }, port: 18003, allowLan: true },
+        { id: "gl-custom-off", target: { kind: "custom", id: "c-disabled" }, port: 18004 },
+        { id: "gl-dialer", target: { kind: "dialer", id: "d-active" }, port: 18006 },
+        { id: "gl-dialer-off", target: { kind: "dialer", id: "d-disabled" }, port: 18007 },
+      ],
+    });
+
+    expect(config.listeners?.map((item) => ({ port: item.port, proxy: item.proxy }))).toEqual([
+      { port: 18000, proxy: "Relay" },
+      { port: 18001, proxy: "⚡ 自动选择" },
+      { port: 18003, proxy: "Custom Active" },
+      { port: 18006, proxy: "Dialer Active" },
+    ]);
+
+    for (const invalidTarget of [
+      { kind: "module" as const, id: "missing" },
+      { kind: "custom" as const, id: "missing" },
+      { kind: "dialer" as const, id: "missing" },
+      { kind: "unknown" as never, id: "x" },
+      null as never,
+    ]) {
+      expect(() =>
+        generateClashConfig({
+          ...baseOptions,
+          groupListeners: [{ id: "bad", target: invalidTarget, port: 18099 }],
+        })
+      ).toThrow("分组监听的目标策略组已被删除");
+    }
+
+    // Empty groupListeners array and base listeners merging without mixed-port
+    const withBaseListenersAndGroupListener = generateClashConfig({
+      nodes: [ssNode({ name: "Relay" })],
+      groupListeners: [{ id: "gl-auto", target: { kind: "module", id: "auto" }, port: 18100 }],
+      userConfig: {
+        dnsYaml: [
+          "listeners:",
+          "  - name: existing",
+          "    type: mixed",
+          "    port: 18090",
+        ].join("\n"),
+        enabledGroups: ["auto", "final"],
+      },
+    });
+    expect(withBaseListenersAndGroupListener.listeners?.map((item) => item.port)).toEqual([18090, 18100]);
+
+    const withEmptyGroupListeners = generateClashConfig({
+      nodes: [ssNode({ name: "Relay" })],
+      groupListeners: [],
+      userConfig: { dnsYaml: "   " },
+    });
+    expect(withEmptyGroupListeners.listeners).toBeUndefined();
+  });
 });

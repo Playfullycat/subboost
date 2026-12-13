@@ -146,13 +146,22 @@ describe("proxy group rules library search", () => {
     expect(getRuleDisplayName(rule("direct", { name: "direct", nameZh: "direct" }) as any)).toBe("direct");
   });
 
-  it("loads total rules as helper copy", async () => {
+  it("loads total rules as helper copy and tolerates preload failures", async () => {
     useRenderedHook();
     await flushAsync();
     const hook = useRenderedHook();
+    await flushAsync();
 
     expect(mocks.bag.rulesApi.getTotalRules).toHaveBeenCalled();
     expect(hook.totalRules).toBe(100);
+
+    resetHookState();
+    mocks.bag.rulesApi.getTotalRules = vi.fn(async () => {
+      throw new Error("preload offline");
+    });
+    useRenderedHook();
+    await flushAsync();
+    expect(useRenderedHook().totalRules).toBeNull();
   });
 
   it("searches after debounce and records success metadata", async () => {
@@ -209,6 +218,46 @@ describe("proxy group rules library search", () => {
     );
     expect(hook.searchResults.map((item) => item.id)).toEqual(["a", "b", "c"]);
     expect(hook.rulesSearchSource).toBe("stale");
+  });
+
+  it("browses and paginates by selectedCategory when keyword is empty", async () => {
+    mocks.bag.rulesApi.searchRules = vi
+      .fn()
+      .mockResolvedValueOnce({
+        items: [rule("openai")],
+        source: "remote",
+        totalMatched: 2,
+        totalRules: 120,
+      })
+      .mockResolvedValueOnce({
+        items: [rule("anthropic")],
+        source: "remote",
+        totalMatched: 2,
+        totalRules: 120,
+      });
+
+    const initialHook = useRenderedHook();
+    expect(initialHook.selectedCategory).toBeNull();
+    initialHook.setSelectedCategory("ai");
+    useRenderedHook();
+    vi.advanceTimersByTime(300);
+    await flushAsync();
+    const firstPageHook = useRenderedHook();
+
+    expect(firstPageHook.selectedCategory).toBe("ai");
+    expect(firstPageHook.canLoadMore).toBe(true);
+    expect(mocks.bag.rulesApi.searchRules).toHaveBeenCalledWith(
+      expect.objectContaining({ keyword: "", category: "ai", page: 1, size: 50 })
+    );
+
+    firstPageHook.handleLoadMore();
+    await flushAsync();
+    const secondPageHook = useRenderedHook();
+
+    expect(mocks.bag.rulesApi.searchRules).toHaveBeenLastCalledWith(
+      expect.objectContaining({ keyword: "", category: "ai", page: 2, size: 50 })
+    );
+    expect(secondPageHook.searchResults.map((item) => item.id)).toEqual(["openai", "anthropic"]);
   });
 
   it("reports unavailable search APIs as errors", async () => {
@@ -313,7 +362,14 @@ describe("proxy group rules library search", () => {
         totalMatched: 4,
         totalRules: 101,
       })
-      .mockRejectedValueOnce("offline");
+      .mockResolvedValueOnce({
+        items: "invalid-array",
+        source: "remote",
+        totalMatched: 4,
+        totalRules: 101,
+      })
+      .mockRejectedValueOnce("offline")
+      .mockRejectedValueOnce(new Error("page-2 failed"));
 
     const initialHook = useRenderedHook();
     initialHook.setRuleSearchKeyword("ai");
@@ -331,7 +387,18 @@ describe("proxy group rules library search", () => {
 
     mergedHook.handleLoadMore();
     await flushAsync();
+    const nonArrayPageHook = useRenderedHook();
+    expect(nonArrayPageHook.searchResults.map((item) => item.id)).toEqual(["a", "b"]);
+
+    nonArrayPageHook.handleLoadMore();
+    await flushAsync();
+    mocks.bag.state[6] = 4;
     const failedHook = useRenderedHook();
     expect(failedHook.rulesSearchError).toBe("加载失败");
+
+    failedHook.handleLoadMore();
+    await flushAsync();
+    const errorInstanceHook = useRenderedHook();
+    expect(errorInstanceHook.rulesSearchError).toBe("page-2 failed");
   });
 });

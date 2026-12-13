@@ -119,6 +119,8 @@ describe("validateSubBoostTemplateConfig", () => {
         ],
         builtinRuleEdits: {
           [`module:${moduleId}:openai`]: { enabled: false, target: { kind: "custom", id: "custom" } },
+          "module:social-other:tiktok": { enabled: false },
+          "module:cn:google@cn": { enabled: false },
         },
         proxyGroupNameOverrides: {
           [moduleId]: " Renamed ",
@@ -175,6 +177,10 @@ describe("validateSubBoostTemplateConfig", () => {
       enabled: false,
       target: { kind: "custom", id: "custom" },
     });
+    expect(result.config.builtinRuleEdits?.["module:tiktok:tiktok"]).toEqual({
+      enabled: false,
+    });
+    expect(result.config.builtinRuleEdits).not.toHaveProperty("module:cn:google@cn");
     expect(result.config.proxyGroupNameOverrides).toEqual({ [moduleId]: "Renamed" });
     expect(result.config).not.toHaveProperty("moduleRuleOverrides");
     expect(result.config).not.toHaveProperty("moduleRuleExclusions");

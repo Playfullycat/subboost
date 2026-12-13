@@ -155,6 +155,8 @@ describe("ProxyGroupsModuleCard", () => {
     expect(html).toContain("AI description");
     expect(html).toContain("3 规则");
     expect(html).toContain("Gemini 分流说明");
+    expect(html).toContain("category-ai-!cn");
+    expect(html).toContain("同一地区出口");
     expect(html).toContain("rules-panel");
     expect(mocks.panels[0]).toEqual(expect.objectContaining({ module: baseModule, cnIpNoResolve: true }));
     expect(html).toContain('aria-label="收起 Gemini Display"');
@@ -163,6 +165,7 @@ describe("ProxyGroupsModuleCard", () => {
     capturesClick(html);
     mocks.buttons.find((button) => button.title === "改名").onClick({ stopPropagation: vi.fn() });
     mocks.buttons.find((button) => button.title === "删除").onClick({ stopPropagation: vi.fn() });
+    mocks.switches[0].onClick({ stopPropagation: vi.fn() });
     mocks.switches[0].onCheckedChange(false);
 
     expect(handlers.onStartEditing).toHaveBeenCalled();
@@ -323,6 +326,63 @@ describe("ProxyGroupsModuleCard", () => {
     );
     expect(emptyDescriptionHtml).toContain("0 规则");
     expect(emptyDescriptionHtml).not.toContain("AI description");
+  });
+
+  it("counts cn.mrs in totalRules only when module is cn and experimentalCnUseCnRuleSet is enabled", () => {
+    const cnModule: ProxyGroupModule = {
+      ...baseModule,
+      id: "cn",
+      name: "国内服务",
+      description: "国内网站和服务直连",
+    };
+
+    const enabledHtml = renderToStaticMarkup(
+      React.createElement(
+        ProxyGroupsModuleCard,
+        props({
+          module: cnModule,
+          display: { full: "🔒 国内服务" },
+          experimentalCnUseCnRuleSet: true,
+        }),
+      ),
+    );
+    expect(enabledHtml).toContain("4 规则");
+
+    const disabledHtml = renderToStaticMarkup(
+      React.createElement(
+        ProxyGroupsModuleCard,
+        props({
+          module: cnModule,
+          display: { full: "🔒 国内服务" },
+          experimentalCnUseCnRuleSet: false,
+        }),
+      ),
+    );
+    expect(disabledHtml).toContain("3 规则");
+  });
+
+  it("renders load-balance type label and forwards advanced settings button clicks", () => {
+    const onOpenAdvancedSettings = vi.fn();
+    const html = renderToStaticMarkup(
+      React.createElement(
+        ProxyGroupsModuleCard,
+        props({
+          groupType: "load-balance",
+          advancedSettingsActive: true,
+          onOpenAdvancedSettings,
+        }),
+      ),
+    );
+
+    expect(html).toContain('aria-label="打开 Gemini Display 高级设置"');
+    const advancedBtn = mocks.buttons.find((button) =>
+      String(button.title || "").startsWith("高级设置"),
+    );
+    expect(advancedBtn.title).toContain("负载均衡");
+    const stopPropagation = vi.fn();
+    advancedBtn.onClick({ stopPropagation });
+    expect(stopPropagation).toHaveBeenCalled();
+    expect(onOpenAdvancedSettings).toHaveBeenCalled();
   });
 });
 

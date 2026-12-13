@@ -158,7 +158,9 @@ export interface ClashConfig {
   "tcp-concurrent"?: boolean;
   "find-process-mode"?: string;
   ipv6?: boolean;
-  
+
+  hosts?: Record<string, string | string[]>;
+
   dns?: DNSConfig;
   
   proxies?: ParsedNode[];

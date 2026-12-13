@@ -1,3 +1,5 @@
+import type { GeoxUrlConfig } from "@subboost/core/types/config";
+
 export const RULE_PROVIDER_CONFIG = {
   // jsDelivr 镜像在国内可直连；github.com 直连在国内经常超时，导致规则集下载失败、分流整体失效。
   baseUrl: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo",
@@ -73,5 +75,27 @@ export function migrateLegacyRuleProviderBaseUrl(url: string | undefined): strin
   if (typeof url !== "string") return url;
   return LEGACY_RULE_PROVIDER_BASE_URLS.has(url.trim().replace(/\/+$/, "")) ? DEFAULT_RULE_PROVIDER_BASE_URL : url;
 }
+
+const DEFAULT_GEOX_RELEASE_BASE_URL = "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release";
+const JSDELIVR_META_GEO_BASE_URL_RE = /^https?:\/\/[^/]+\/gh\/MetaCubeX\/meta-rules-dat@meta\/geo$/i;
+const GITHUB_RAW_META_GEO_BASE_URL_RE = /^https?:\/\/raw\.githubusercontent\.com\/MetaCubeX\/meta-rules-dat\/meta\/geo$/i;
+
+export function buildGeoxUrlsFromRuleProviderBaseUrl(ruleProviderBaseUrl?: string): GeoxUrlConfig {
+  const trimmed = (ruleProviderBaseUrl ?? DEFAULT_RULE_PROVIDER_BASE_URL).trim().replace(/\/+$/, "");
+  const normalized = trimmed || DEFAULT_RULE_PROVIDER_BASE_URL;
+  const releaseBase = JSDELIVR_META_GEO_BASE_URL_RE.test(normalized)
+    ? normalized.replace(/@meta\/geo$/i, "@release")
+    : GITHUB_RAW_META_GEO_BASE_URL_RE.test(normalized)
+      ? normalized.replace(/\/meta\/geo$/i, "/release")
+      : DEFAULT_GEOX_RELEASE_BASE_URL;
+
+  return {
+    geoip: `${releaseBase}/geoip.dat`,
+    geosite: `${releaseBase}/geosite.dat`,
+    mmdb: `${releaseBase}/country.mmdb`,
+    asn: `${releaseBase}/GeoLite2-ASN.mmdb`,
+  };
+}
+
 export const RULE_CATEGORIES = RULE_PROVIDER_CONFIG.categories;
 export type RuleCategory = keyof typeof RULE_CATEGORIES;

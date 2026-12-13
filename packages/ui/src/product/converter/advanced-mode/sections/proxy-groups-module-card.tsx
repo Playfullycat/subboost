@@ -53,11 +53,11 @@ function ModuleHintPopover({ moduleId }: { moduleId: string }) {
                 <div className="text-fg font-medium">Gemini 分流说明</div>
               </div>
               <div className="text-fg-60 leading-relaxed">
-                由于 Gemini 验证机制调整，Gemini 与 Google 需要分流到同一出口节点，否则可能出现登录/验证失败问题。
+                Gemini 域名默认包含在 AI 服务分流（<span className="font-mono">category-ai-!cn</span>）中；若 AI 服务与谷歌服务选择了不同地区节点导致登录或地区校验异常，建议开启独立 Gemini 分流组并与谷歌服务使用同一地区出口。
               </div>
               <ul className="ml-4 list-disc space-y-1 text-fg-60">
-                <li>默认：Gemini 位于 AI 服务分流之中</li>
-                <li>也提供：单独的 Gemini 分流组供手动选择</li>
+                <li>默认：随 AI 服务分流（category-ai-!cn）匹配</li>
+                <li>可选：开启独立 Gemini 分流组并与谷歌服务使用同一地区出口</li>
               </ul>
             </div>
           ) : (
@@ -186,7 +186,8 @@ export function ProxyGroupsModuleCard({
   const excludedRuleIds = getExcludedModuleRuleIds(module.id, hiddenPresetRuleIds);
   const excludedRules = module.rules.filter((rule) => rule?.id && excludedRuleIds.has(rule.id));
   const excludedCount = excludedRules.length;
-  const totalRules = rulesCountOverride ?? (effectiveRules.length + manualRules.length);
+  const extraCnCount = module.id === "cn" && experimentalCnUseCnRuleSet ? 1 : 0;
+  const totalRules = rulesCountOverride ?? (effectiveRules.length + manualRules.length + extraCnCount);
   const hasRuleManagement = rulesContentOverride !== undefined
     ? totalRules > 0
     : module.rules.length + extraRules.length + excludedCount + manualRules.length > 0;

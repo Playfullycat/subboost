@@ -47,6 +47,53 @@ describe("local rule routes", () => {
     });
   });
 
+  it("forwards normalized category filters and echoes category in 503 fallback", async () => {
+    vi.mocked(searchRules).mockResolvedValueOnce({
+      items: [{ id: "openai", name: "openai", nameZh: "OpenAI", category: "ai" }],
+      keyword: "",
+      category: "ai",
+      type: "all",
+      page: 1,
+      size: 20,
+      totalMatched: 1,
+      totalRules: 2,
+      source: "remote",
+    } as never);
+
+    const okResponse = await searchRoute.GET(new Request("http://local.test/api/rules/search?category=ai") as never);
+    expect(okResponse.status).toBe(200);
+    expect(await readJson(okResponse)).toMatchObject({
+      category: "ai",
+      source: "remote",
+      totalMatched: 1,
+    });
+    expect(searchRules).toHaveBeenCalledWith({
+      keyword: "",
+      category: "ai",
+      type: "all",
+      page: 1,
+      size: 20,
+      allowStale: true,
+    });
+
+    vi.mocked(searchRules).mockRejectedValueOnce(new RuleIndexUnavailableError());
+    const unavailableResponse = await searchRoute.GET(
+      new Request("http://local.test/api/rules/search?category=ai") as never
+    );
+    expect(unavailableResponse.status).toBe(503);
+    expect(await readJson(unavailableResponse)).toMatchObject({
+      category: "ai",
+      source: "unavailable",
+      code: "RULE_INDEX_UNAVAILABLE",
+      items: [],
+    });
+
+    vi.mocked(searchRules).mockRejectedValueOnce(new Error("unexpected"));
+    await expect(
+      searchRoute.GET(new Request("http://local.test/api/rules/search?category=invalid") as never)
+    ).rejects.toThrow("unexpected");
+  });
+
   it("fails closed when the shared rule index is unavailable", async () => {
     vi.mocked(searchRules).mockRejectedValue(new RuleIndexUnavailableError());
 

@@ -206,8 +206,11 @@ describe("ProxyGroupsModuleRulesPanel", () => {
     const props = baseProps({
       manualRules: [{ index: 0, rule: { id: "manual-1", type: "DOMAIN", value: "example.com", target: "国内服务" } }],
     });
-    const { setters } = renderPanel(props);
+    const { html, setters } = renderPanel(props);
     await flushAsyncWork();
+
+    expect(html).toContain("中国业务实验规则");
+    expect(html).not.toContain(">实验性<");
 
     expect(mocks.captures.ruleRows.map((row) => row.name)).toEqual(["CN IP", "Custom Active", "Removed"]);
     expect(mocks.captures.ruleRows[0].noResolve).toBe(true);

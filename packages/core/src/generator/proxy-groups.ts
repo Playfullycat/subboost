@@ -35,19 +35,17 @@ export { PROXY_GROUP_MODULES };
 export type { ProxyGroupModule, ProxyGroupRule };
 export { generateRules };
 
-/**
- * 分类信息
- */
 export const CATEGORY_INFO: Record<string, { name: string; order: number }> = {
   core: { name: "核心组", order: 0 },
-  service: { name: "常用服务", order: 1 },
-  social: { name: "社交通讯", order: 2 },
-  media: { name: "流媒体", order: 3 },
-  game: { name: "游戏平台", order: 4 },
-  tech: { name: "技术服务", order: 5 },
-  finance: { name: "金融服务", order: 6 },
-  other: { name: "其他", order: 7 },
-  custom: { name: "自定义分组", order: 8 },
+  ai: { name: "AI 服务", order: 1 },
+  service: { name: "常用服务", order: 2 },
+  social: { name: "社交通讯", order: 3 },
+  media: { name: "流媒体", order: 4 },
+  game: { name: "游戏平台", order: 5 },
+  tech: { name: "技术服务", order: 6 },
+  finance: { name: "金融服务", order: 7 },
+  other: { name: "其他", order: 8 },
+  custom: { name: "自定义分组", order: 9 },
 };
 
 export interface ProxyGroupGenerateOptions {
@@ -99,7 +97,7 @@ const PROXY_GROUP_ORDER: string[] = [
   // 3. 常用服务
   "ai", "gemini", "youtube", "google", "microsoft", "apple",
   // 4. 社交通讯
-  "telegram", "twitter", "meta", "discord", "social-other",
+  "telegram", "twitter", "meta", "discord", "tiktok", "social-other",
   // 5. 流媒体
   "netflix", "disney", "streaming-west", "streaming-asia",
   // 6. 游戏平台
@@ -429,10 +427,8 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
     groups.push(createCustomProxyGroup(customGroup));
   }
 
-  // 按 PROXY_GROUP_ORDER 顺序生成代理组
   let insertedCustom = false;
   for (const moduleId of PROXY_GROUP_ORDER) {
-    // 自定义分流组插入位置：在 🍏 苹果服务 与 📲 电报消息之间
     if (!insertedCustom && moduleId === "ai" && inlineCustomProxyGroups.length > 0) {
       insertedCustom = true;
       for (const customGroup of inlineCustomProxyGroups) {
@@ -449,7 +445,6 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
     generateGroup(proxyModule);
   }
 
-  // 处理不在 PROXY_GROUP_ORDER 中的模块（按原始顺序添加到末尾）
   for (const proxyModule of PROXY_GROUP_MODULES) {
     if (!enabledSet.has(proxyModule.id)) continue;
     if (processedModules.has(proxyModule.id)) continue;
@@ -457,7 +452,6 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
     generateGroup(proxyModule);
   }
 
-  // 若未命中插入点（例如未来移除 private），则追加到末尾
   if (!insertedCustom && inlineCustomProxyGroups.length > 0) {
     for (const customGroup of inlineCustomProxyGroups) {
       groups.push(createCustomProxyGroup(customGroup));
@@ -467,9 +461,6 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
   return groups;
 }
 
-/**
- * 生成规则提供者配置
- */
 export function generateRuleProviders(options: ProxyGroupGenerateOptions): Record<string, RuleProvider> {
   const {
     enabledModules,
@@ -528,15 +519,29 @@ export function generateRuleProviders(options: ProxyGroupGenerateOptions): Recor
   return providers;
 }
 
-/**
- * 根据模板获取启用的模块列表
- */
 export function getModulesForTemplate(template: "minimal" | "standard" | "full"): string[] {
   switch (template) {
     case "minimal":
       return ["select", "auto", "ad", "private", "cn", "global", "final"];
     case "standard":
-      return ["select", "auto", "ad", "private", "cn", "global", "ai", "youtube", "google", "microsoft", "apple", "github", "telegram", "final"];
+      return [
+        "select",
+        "auto",
+        "ad",
+        "private",
+        "cn",
+        "global",
+        "ai",
+        "youtube",
+        "google",
+        "microsoft",
+        "apple",
+        "github",
+        "telegram",
+        "tiktok",
+        "netflix",
+        "final",
+      ];
     case "full":
     default:
       // 排除默认关闭的模块

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  CATEGORY_INFO,
+  PROXY_GROUP_MODULES,
   generateProxyGroups,
   generateRuleProviders,
   generateRules,
@@ -128,10 +130,70 @@ describe("proxy group generator", () => {
       url: "https://rules.example.com/custom.mrs",
     });
     expect(getModulesForTemplate("minimal")).toContain("final");
-    expect(getModulesForTemplate("standard")).toContain("github");
+    expect(getModulesForTemplate("standard")).toEqual([
+      "select",
+      "auto",
+      "ad",
+      "private",
+      "cn",
+      "global",
+      "ai",
+      "youtube",
+      "google",
+      "microsoft",
+      "apple",
+      "github",
+      "telegram",
+      "tiktok",
+      "netflix",
+      "final",
+    ]);
+    expect(getModulesForTemplate("full")).toContain("tiktok");
     expect(getModulesForTemplate("full")).not.toContain("adult");
     expect(getGroupTarget("missing")).toContain("节点选择");
     expect(getAllGroupNames(["select"], [customGroup("custom", "select")])).toContain("Custom custom");
+  });
+
+  it("organizes AI, media, and TikTok modules and orders TikTok before social-other", () => {
+    expect(CATEGORY_INFO).toEqual({
+      core: { name: "核心组", order: 0 },
+      ai: { name: "AI 服务", order: 1 },
+      service: { name: "常用服务", order: 2 },
+      social: { name: "社交通讯", order: 3 },
+      media: { name: "流媒体", order: 4 },
+      game: { name: "游戏平台", order: 5 },
+      tech: { name: "技术服务", order: 6 },
+      finance: { name: "金融服务", order: 7 },
+      other: { name: "其他", order: 8 },
+      custom: { name: "自定义分组", order: 9 },
+    });
+
+    const byId = new Map(PROXY_GROUP_MODULES.map((mod) => [mod.id, mod]));
+    expect(byId.get("ai")?.category).toBe("ai");
+    expect(byId.get("gemini")?.category).toBe("ai");
+    expect(byId.get("youtube")?.category).toBe("media");
+    expect(byId.get("cn")?.rules.some((rule) => rule.id === "google@cn")).toBe(false);
+    expect(byId.get("tiktok")).toEqual({
+      id: "tiktok",
+      name: "🎵 TikTok",
+      emoji: "🎵",
+      category: "social",
+      description: "TikTok 短视频与直播",
+      groupType: "select",
+      rules: [{ id: "tiktok", name: "TikTok", behavior: "domain", path: "geosite/tiktok.mrs" }],
+    });
+    expect(byId.get("social-other")?.description).toBe("Line、Reddit、LinkedIn 等");
+    expect(byId.get("social-other")?.rules.some((rule) => rule.id === "tiktok")).toBe(false);
+    expect(byId.get("streaming-west")?.description).toBe("HBO、Hulu、Prime Video、Spotify、Twitch");
+
+    const groups = generateProxyGroups({
+      nodes: [node("Node A")],
+      enabledModules: ["discord", "tiktok", "social-other"],
+      ruleProviderBaseUrl: "https://rules.example.com",
+      testUrl: "https://probe.example.com/204",
+      testInterval: 120,
+    });
+    expect(groups.map((group) => group.name)).toEqual(["🎙️ Discord", "🎵 TikTok", "💬 其他社交"]);
   });
 
   it("applies built-in group type overrides and explicitly added members", () => {

@@ -2,6 +2,7 @@ import type { BuiltinRuleEdits, CustomRule, CustomRuleSet } from "@subboost/core
 import type { CustomProxyGroup } from "@subboost/core/types/config";
 import { getCustomRuleOrderKey } from "@subboost/core/rules/custom-rule-utils";
 import { supportsNoResolve } from "@subboost/core/rules/custom-rule-types";
+import { normalizeBuiltinRuleKey } from "@subboost/core/rules/rule-model";
 import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
 import { isDisabledCustomProxyGroupTarget, resolveProxyGroupTargetName } from "@subboost/core/proxy-group-targets";
 import { PROXY_GROUP_MODULES, type ProxyGroupModule, type ProxyGroupRule } from "./proxy-group-modules";
@@ -38,6 +39,8 @@ export interface RulesGenerateOptions {
   availablePolicyTargets?: string[];
   fallbackPolicyTarget?: string;
 }
+
+export const DEFAULT_ENABLE_CN_RULE_SET = true;
 
 export const EXPERIMENTAL_CN_RULE: ProxyGroupRule = {
   id: "cn",
@@ -78,6 +81,7 @@ const RULE_ORDER: string[] = [
   "twitter",
   "meta",
   "discord",
+  "tiktok",
   "social-other",
   "netflix",
   "disney",
@@ -126,11 +130,11 @@ const PRESET_MODULE_RULE_ORDER_KEY_SET = new Set(PRESET_MODULE_RULE_ORDER_KEYS);
 function buildModuleRuleEntry(
   module: ProxyGroupModule,
   rule: ProxyGroupRule,
-  builtinRuleEdits?: BuiltinRuleEdits,
-  proxyGroupNameOverrides?: Record<string, string>,
-  cnIpNoResolve?: boolean,
-  customProxyGroups: CustomProxyGroup[] = [],
-  resolvePolicyTarget: (target: string) => string = (target) => target,
+  builtinRuleEdits: BuiltinRuleEdits | undefined,
+  proxyGroupNameOverrides: Record<string, string> | undefined,
+  cnIpNoResolve: boolean | undefined,
+  customProxyGroups: CustomProxyGroup[],
+  resolvePolicyTarget: (target: string) => string,
   literalTargetNames?: readonly string[]
 ): GeneratedRuleEntry {
   const key = getModuleRuleOrderKey(module.id, rule.id);
@@ -167,8 +171,8 @@ function buildModuleRuleEntry(
 function buildCustomRuleEntry(
   rule: CustomRuleLike,
   moduleNames: Record<string, string>,
-  customProxyGroups: CustomProxyGroup[] = [],
-  resolvePolicyTarget: (target: string) => string = (target) => target,
+  customProxyGroups: CustomProxyGroup[],
+  resolvePolicyTarget: (target: string) => string,
   literalTargetNames?: readonly string[]
 ): GeneratedRuleEntry {
   const noResolve = Boolean(rule.noResolve) && supportsNoResolve(rule.type);
@@ -192,8 +196,8 @@ function buildCustomRuleEntry(
 function buildCustomRuleSetEntry(
   ruleSet: CustomRuleSetLike,
   moduleNames: Record<string, string>,
-  customProxyGroups: CustomProxyGroup[] = [],
-  resolvePolicyTarget: (target: string) => string = (target) => target,
+  customProxyGroups: CustomProxyGroup[],
+  resolvePolicyTarget: (target: string) => string,
   literalTargetNames?: readonly string[]
 ): GeneratedRuleEntry {
   const noResolve = Boolean(ruleSet.noResolve);
@@ -217,10 +221,10 @@ function buildCustomRuleSetEntry(
 function buildOrderedEditableEntries(
   customRules: CustomRuleLike[],
   customRuleSets: CustomRuleSetLike[],
-  ruleOrder?: string[],
-  moduleNames: Record<string, string> = {},
-  customProxyGroups: CustomProxyGroup[] = [],
-  resolvePolicyTarget: (target: string) => string = (target) => target,
+  ruleOrder: string[] | undefined,
+  moduleNames: Record<string, string>,
+  customProxyGroups: CustomProxyGroup[],
+  resolvePolicyTarget: (target: string) => string,
   literalTargetNames?: readonly string[]
 ): GeneratedRuleEntry[] {
   const defaultEntries: GeneratedRuleEntry[] = [
@@ -262,7 +266,7 @@ function normalizeRuleOrderInput(ruleOrder: string[] | undefined): string[] {
   const next: string[] = [];
   const seen = new Set<string>();
   for (const rawKey of ruleOrder) {
-    const key = typeof rawKey === "string" ? rawKey.trim() : "";
+    const key = typeof rawKey === "string" ? normalizeBuiltinRuleKey(rawKey) : "";
     if (!key || seen.has(key)) continue;
     seen.add(key);
     next.push(key);

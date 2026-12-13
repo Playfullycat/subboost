@@ -1,5 +1,9 @@
-import { DEFAULT_CN_DNS_POLICY_KEY, DEFAULT_DNS_CONFIG } from "@subboost/core/generator/dns";
-import { DEFAULT_RULE_PROVIDER_BASE_URL } from "@subboost/core/rules/metadata";
+import { DEFAULT_CN_DNS_POLICY_KEY, DEFAULT_DNS_CONFIG, DEFAULT_DOH_HOSTS } from "@subboost/core/generator/dns";
+import { DEFAULT_ENABLE_CN_RULE_SET } from "@subboost/core/generator/rules";
+import {
+  DEFAULT_RULE_PROVIDER_BASE_URL,
+  buildGeoxUrlsFromRuleProviderBaseUrl,
+} from "@subboost/core/rules/metadata";
 import { TEMPLATES } from "@subboost/core/templates";
 import { SUBBOOST_TEMPLATE_CONFIG_SCHEMA } from "@subboost/core/templates/config-template";
 import type { ClashConfig, TemplateType, UserConfig } from "@subboost/core/types/config";
@@ -14,7 +18,7 @@ export const DEFAULT_SUBBOOST_CONFIG = {
   customRules: [],
   ruleOrder: [],
   cnIpNoResolve: false,
-  experimentalCnUseCnRuleSet: true,
+  experimentalCnUseCnRuleSet: DEFAULT_ENABLE_CN_RULE_SET,
   dnsYaml: "",
   mixedPort: 7897,
   allowLan: true,
@@ -43,6 +47,7 @@ export function buildDefaultUserConfig(template: TemplateType): UserConfig {
 export function buildDefaultBaseConfigPatch(options: {
   mixedPort?: number;
   allowLan?: boolean;
+  ruleProviderBaseUrl?: string;
 } = {}): ClashConfig {
   return {
     "mixed-port": options.mixedPort ?? DEFAULT_SUBBOOST_CONFIG.mixedPort,
@@ -52,6 +57,10 @@ export function buildDefaultBaseConfigPatch(options: {
     "unified-delay": true,
     "tcp-concurrent": true,
     "find-process-mode": "strict",
+    hosts: {
+      "dns.cloudflare.com": [...DEFAULT_DOH_HOSTS["dns.cloudflare.com"]],
+      "dns.google": [...DEFAULT_DOH_HOSTS["dns.google"]],
+    },
     dns: DEFAULT_DNS_CONFIG,
     profile: {
       "store-selected": true,
@@ -68,16 +77,10 @@ export function buildDefaultBaseConfigPatch(options: {
       },
       "skip-domain": ["Mijia Cloud", "+.push.apple.com"],
     },
-    "geodata-mode": true,
     "geo-auto-update": true,
     "geodata-loader": "memconservative",
     "geo-update-interval": 24,
-    "geox-url": {
-      geoip: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat",
-      geosite: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat",
-      mmdb: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb",
-      asn: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb",
-    },
+    "geox-url": buildGeoxUrlsFromRuleProviderBaseUrl(options.ruleProviderBaseUrl),
   };
 }
 
@@ -118,6 +121,63 @@ unified-delay: true
 tcp-concurrent: true
 find-process-mode: strict
 
+hosts:
+  "dns.cloudflare.com": [1.1.1.1, 1.0.0.1]
+  "dns.google": [8.8.8.8, 8.8.4.4]
+
+# DNS 配置：私有域走系统 DNS，国内域名只问国内 DoH；其余域名经代理问海外 DoH（通过静态 hosts 引导 IP），防污染、防泄露
+dns:
+  enable: true
+  listen: "127.0.0.1:5335"
+  cache-algorithm: arc
+  use-hosts: true
+  use-system-hosts: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  respect-rules: true
+  default-nameserver: [223.5.5.5, 119.29.29.29]
+  proxy-server-nameserver: ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]
+  direct-nameserver: ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]
+  direct-nameserver-follow-policy: true
+  nameserver-policy:
+    "geosite:private": ["system"]
+    "${DEFAULT_CN_DNS_POLICY_KEY}": ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]
+  nameserver: ["https://dns.cloudflare.com/dns-query", "https://dns.google/dns-query"]
+  fake-ip-filter: ["geosite:private", "geosite:connectivity-check", "*.lan", "*.local", "*.localdomain", "*.home.arpa", "+.msftconnecttest.com", "+.msftncsi.com", "stun.*.*.*", "stun.*.*", "time.*.com", "time.*.gov", "time.*.edu.cn", "time.*.apple.com", "ntp.*.com", "*.ntp.org.cn", "+.pool.ntp.org", time1.cloud.tencent.com, music.163.com, "*.music.163.com", "*.126.net", songsearch.kugou.com, trackercdn.kugou.com, "*.kuwo.cn", y.qq.com, "*.y.qq.com", "*.music.tc.qq.com", "*.qqmusic.qq.com", "*.music.migu.cn", music.migu.cn, localhost.ptlogin2.qq.com, "*.*.*.srv.nintendo.net", "*.*.stun.playstation.net", "xbox.*.*.microsoft.com", "*.ipv6.microsoft.com", "*.*.xboxlive.com", speedtest.cros.wr.pvp.net]
+  # nameserver-policy 可继续追加，例如：
+  #   "rule-set:company": ["172.16.0.53", "172.16.0.54"]
+  #   "+.home.arpa": ["192.168.1.1"]
+
+# 配置文件管理
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+# 域名/流量嗅探
+sniffer:
+  enable: true
+  force-dns-mapping: true
+  parse-pure-ip: true
+  sniff:
+    TLS: {ports: [443, 8443]}
+    HTTP: {ports: [80, 8080-8880], override-destination: true}
+    QUIC: {ports: [443, 8443]}
+  skip-domain: ["Mijia Cloud", "+.push.apple.com"]
+
+# Geo 数据自动更新
+geo-auto-update: true
+geodata-loader: memconservative
+geo-update-interval: 24`;
+
+export const LEGACY_DEFAULT_BASE_CONFIG_YAML_V3 = `# 基础配置
+mixed-port: ${DEFAULT_SUBBOOST_CONFIG.mixedPort}
+allow-lan: ${DEFAULT_SUBBOOST_CONFIG.allowLan}
+mode: rule
+log-level: info
+unified-delay: true
+tcp-concurrent: true
+find-process-mode: strict
+
 # DNS 配置：私有域走系统 DNS，国内域名只问国内 DoH；其余域名经代理问纯 IP 海外 DoH，防污染、防泄露
 dns:
   enable: true
@@ -133,7 +193,7 @@ dns:
   direct-nameserver-follow-policy: true
   nameserver-policy:
     "geosite:private": ["system"]
-    "${DEFAULT_CN_DNS_POLICY_KEY}": ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]
+    "geosite:geolocation-cn,cn,apple@cn,microsoft@cn,google@cn,steam@cn,category-games@cn,amazon@cn": ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"]
   nameserver: ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]
   fake-ip-filter: ["geosite:private", "geosite:connectivity-check", "*.lan", "*.local", "*.localdomain", "*.home.arpa", "+.msftconnecttest.com", "+.msftncsi.com", "stun.*.*.*", "stun.*.*", "time.*.com", "time.*.gov", "time.*.edu.cn", "time.*.apple.com", "ntp.*.com", "*.ntp.org.cn", "+.pool.ntp.org", time1.cloud.tencent.com, music.163.com, "*.music.163.com", "*.126.net", songsearch.kugou.com, trackercdn.kugou.com, "*.kuwo.cn", y.qq.com, "*.y.qq.com", "*.music.tc.qq.com", "*.qqmusic.qq.com", "*.music.migu.cn", music.migu.cn, localhost.ptlogin2.qq.com, "*.*.*.srv.nintendo.net", "*.*.stun.playstation.net", "xbox.*.*.microsoft.com", "*.ipv6.microsoft.com", "*.*.xboxlive.com", speedtest.cros.wr.pvp.net]
   # nameserver-policy 可继续追加，例如：
@@ -162,10 +222,6 @@ geo-auto-update: true
 geodata-loader: memconservative
 geo-update-interval: 24`;
 
-/**
- * 2.13–2.16 的默认基础配置文本（域名型海外 DoH + 未开启 Geo 自动更新与 sniffer skip-domain）。
- * 仅用于把从未改动过的已保存文本迁移为 DEFAULT_BASE_CONFIG_YAML，见 migrateLegacyDefaultBaseConfigYaml。
- */
 export const LEGACY_DEFAULT_BASE_CONFIG_YAML_V2 = `# 基础配置
 mixed-port: ${DEFAULT_SUBBOOST_CONFIG.mixedPort}
 allow-lan: ${DEFAULT_SUBBOOST_CONFIG.allowLan}
@@ -208,10 +264,6 @@ sniffer:
     HTTP: {ports: [80, 8080-8880], override-destination: true}
     QUIC: {ports: [443, 8443]}`;
 
-/**
- * 2.12 之前的默认基础配置文本（DNS 国内外混用 + fallback）。
- * 仅用于把从未改动过的已保存文本迁移为 DEFAULT_BASE_CONFIG_YAML，见 migrateLegacyDefaultBaseConfigYaml。
- */
 export const LEGACY_DEFAULT_BASE_CONFIG_YAML_V1 = `# 基础配置
 mixed-port: ${DEFAULT_SUBBOOST_CONFIG.mixedPort}
 allow-lan: ${DEFAULT_SUBBOOST_CONFIG.allowLan}
@@ -264,12 +316,9 @@ function stripBasePortLines(yaml: string): string {
 const LEGACY_DEFAULT_BASE_CONFIG_YAMLS = [
   LEGACY_DEFAULT_BASE_CONFIG_YAML_V1,
   LEGACY_DEFAULT_BASE_CONFIG_YAML_V2,
+  LEGACY_DEFAULT_BASE_CONFIG_YAML_V3,
 ];
 
-/**
- * 已保存的基础配置文本若与任意历史默认文本一致（只允许 mixed-port / allow-lan 不同），
- * 替换为新默认文本并保留这两行；否则原样返回，用户改过的配置不受影响。
- */
 export function migrateLegacyDefaultBaseConfigYaml(yaml: string): string {
   const normalized = stripBasePortLines(yaml);
   if (!LEGACY_DEFAULT_BASE_CONFIG_YAMLS.some((legacy) => stripBasePortLines(legacy) === normalized)) {

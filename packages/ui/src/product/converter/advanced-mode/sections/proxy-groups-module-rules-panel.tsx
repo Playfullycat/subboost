@@ -425,9 +425,6 @@ export function ProxyGroupsModuleRulesPanel({
                     已移除
                   </Badge>
                 )}
-                <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 px-1.5 py-0 text-[9px] text-amber-200">
-                  实验性
-                </Badge>
                 <Badge variant="outline" className="border-ink/10 bg-ink/5 px-1.5 py-0 text-[9px] text-fg-55">
                   域名
                 </Badge>

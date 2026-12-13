@@ -19,11 +19,24 @@ import { getModuleRuleOrderKey } from "@subboost/core/generator/module-rules";
 import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
 import { resolveProxyGroupTargetName } from "@subboost/core/proxy-group-targets";
 import { normalizeRuleSetPathInput } from "@subboost/core/rules/rule-model";
-import { RULE_CATEGORIES, type RuleSetInfo } from "@subboost/core/rules/metadata";
+import { RULE_CATEGORIES, type RuleCategory, type RuleSetInfo } from "@subboost/core/rules/metadata";
 import { useConfigStore } from "@subboost/ui/store/config-store";
 import { useProductInteractionAdapter } from "@subboost/ui/product/interactions";
 import { ProxyGroupsAddedRuleSets } from "./proxy-groups-added-rule-sets";
 import { getRuleDisplayName, useRulesLibrarySearch } from "./proxy-groups-rules-search";
+
+const QUICK_FILTER_CATEGORIES: readonly RuleCategory[] = [
+  "ai",
+  "media",
+  "social",
+  "game",
+  "tech",
+  "ads",
+  "cn",
+  "finance",
+  "edu",
+  "geo",
+];
 
 export function ProxyGroupsRulesLibrary() {
   const {
@@ -43,6 +56,8 @@ export function ProxyGroupsRulesLibrary() {
   const {
     ruleSearchKeyword,
     setRuleSearchKeyword,
+    selectedCategory = null,
+    setSelectedCategory,
     searchResults,
     rulesSearchLoading,
     rulesSearchLoadingMore,
@@ -53,6 +68,7 @@ export function ProxyGroupsRulesLibrary() {
     canLoadMore,
     handleLoadMore,
   } = useRulesLibrarySearch();
+  const hasActiveQuery = Boolean(ruleSearchKeyword.trim() || selectedCategory);
 
   const resolveModuleFullName = React.useCallback(
     (module: (typeof PROXY_GROUP_MODULES)[number]) =>
@@ -105,7 +121,7 @@ export function ProxyGroupsRulesLibrary() {
           推荐
         </span>
         <span className="text-[10px] text-fg-40 ml-auto">
-          {ruleSearchKeyword.trim() && typeof totalMatched === "number"
+          {hasActiveQuery && typeof totalMatched === "number"
             ? `匹配 ${totalMatched} · ${totalRules ? `${totalRules} 规则` : "规则库"}`
             : totalRules
               ? `${totalRules} 规则`
@@ -122,6 +138,33 @@ export function ProxyGroupsRulesLibrary() {
             className="pl-7 text-xs h-7 bg-ink/5 border-ink/10"
           />
         </div>
+
+        {typeof setSelectedCategory === "function" && (
+          <div className="flex flex-wrap gap-1">
+            {QUICK_FILTER_CATEGORIES.filter((cat) =>
+              Object.prototype.hasOwnProperty.call(RULE_CATEGORIES, cat),
+            ).map((cat) => {
+              const info = RULE_CATEGORIES[cat];
+              const isActive = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setSelectedCategory(isActive ? null : cat)}
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] transition-colors",
+                    isActive
+                      ? "border-indigo-500/40 bg-indigo-500/20 text-indigo-400 font-medium"
+                      : "border-ink/10 bg-ink/5 text-fg-60 hover:bg-ink/10 hover:text-fg-80",
+                  )}
+                >
+                  {info.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {rulesSearchLoading && (
           <div className="flex items-center justify-center gap-1 text-[10px] text-fg-40 py-1">
@@ -289,12 +332,14 @@ export function ProxyGroupsRulesLibrary() {
                   <span className="text-[11px] font-medium truncate">
                     {getRuleDisplayName(rule)}
                   </span>
-                  <Badge
-                    variant="outline"
-                    className="text-[9px] px-1 py-0 text-fg-40 flex-shrink-0"
-                  >
-                    {categoryInfo?.name || rule.category}
-                  </Badge>
+                  {rule.category !== "other" && (
+                    <Badge
+                      variant="outline"
+                      className="text-[9px] px-1 py-0 text-fg-40 flex-shrink-0"
+                    >
+                      {categoryInfo?.name || rule.category}
+                    </Badge>
+                  )}
                   <Badge
                     variant="outline"
                     className="text-[9px] px-1 py-0 ml-auto flex-shrink-0"
@@ -307,7 +352,7 @@ export function ProxyGroupsRulesLibrary() {
           </div>
         )}
 
-        {ruleSearchKeyword.trim() &&
+        {hasActiveQuery &&
           !rulesSearchLoading &&
           !rulesSearchError &&
           searchResults.length === 0 &&
@@ -318,7 +363,7 @@ export function ProxyGroupsRulesLibrary() {
             </p>
           )}
 
-        {ruleSearchKeyword.trim() && searchResults.length > 0 && (
+        {hasActiveQuery && searchResults.length > 0 && (
           <div className="flex items-center justify-between">
             <span className="text-[10px] text-fg-40">
               {typeof totalMatched === "number"
@@ -662,7 +707,7 @@ export function ProxyGroupsRulesLibrary() {
         )}
 
         <ProxyGroupsAddedRuleSets
-          showSearchHint={!ruleSearchKeyword && selectedRules.length === 0}
+          showSearchHint={!hasActiveQuery && selectedRules.length === 0}
           totalRules={totalRules}
         />
       </div>

@@ -123,10 +123,6 @@ function omitGeneratedSections(baseConfig: Record<string, unknown>): Record<stri
   );
 }
 
-/**
- * 用户基础配置未指定 geox-url 时补上默认镜像地址；若 dns 段使用了 geosite:，同时补齐未显式设置的
- * Geo 数据模式与自动更新选项，避免客户端长期停留在首次下载的陈旧 geosite.dat。
- */
 function dnsUsesGeosite(dns: unknown): boolean {
   if (!isPlainObject(dns)) return false;
   const policy = dns["nameserver-policy"];
@@ -140,16 +136,32 @@ function dnsUsesGeosite(dns: unknown): boolean {
   return false;
 }
 
-function withDefaultGeoSettings(
+function dnsNameserverUsesDefaultDohHost(dns: unknown): boolean {
+  if (!isPlainObject(dns) || !Array.isArray(dns.nameserver)) return false;
+  return dns.nameserver.some((item) => {
+    if (typeof item !== "string") return false;
+    try {
+      const hostname = new URL(item.trim()).hostname.toLowerCase();
+      return hostname === "dns.cloudflare.com" || hostname === "dns.google";
+    } catch {
+      return false;
+    }
+  });
+}
+
+function withDefaultDohHostsAndGeoSettings(
   patch: Record<string, unknown>,
   defaultBasePatch: Record<string, unknown>
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...patch };
+  if (next.hosts === undefined && dnsNameserverUsesDefaultDohHost(next.dns)) {
+    next.hosts = defaultBasePatch.hosts;
+  }
   if (next["geox-url"] === undefined) {
     next["geox-url"] = defaultBasePatch["geox-url"];
   }
   if (dnsUsesGeosite(next.dns)) {
-    for (const key of ["geodata-mode", "geo-auto-update", "geodata-loader", "geo-update-interval"] as const) {
+    for (const key of ["geo-auto-update", "geodata-loader", "geo-update-interval"] as const) {
       if (next[key] === undefined) next[key] = defaultBasePatch[key];
     }
   }
@@ -158,7 +170,6 @@ function withDefaultGeoSettings(
 
 function normalizeBaseConfigPatch(baseConfig: Record<string, unknown>): Record<string, unknown> {
   const patch = omitGeneratedSections(baseConfig);
-  // 已保存配置里未改动过的旧默认 DNS（国内外混用 + fallback）一次性升级为新默认 DNS。
   if (isLegacyDefaultDnsConfig(patch.dns)) patch.dns = DEFAULT_DNS_CONFIG;
   const dnsPolicyEntries = collectDnsPolicyEntries(patch["nameserver-policy"]);
   if (dnsPolicyEntries.length === 0) return patch;
@@ -407,11 +418,12 @@ export function generateClashConfig(options: GenerateOptions): ClashConfig {
   const defaultBaseConfigPatch = buildDefaultBaseConfigPatch({
     mixedPort: config.mixedPort,
     allowLan: config.allowLan,
+    ruleProviderBaseUrl: generateOpts.ruleProviderBaseUrl,
   }) as Record<string, unknown>;
 
   const baseTopLevelPatch = shouldUseDefaultBaseSections
     ? defaultBaseConfigPatch
-    : withDefaultGeoSettings(normalizeBaseConfigPatch(baseConfigRecord), defaultBaseConfigPatch);
+    : withDefaultDohHostsAndGeoSettings(normalizeBaseConfigPatch(baseConfigRecord), defaultBaseConfigPatch);
 
   const proxyGroups = (() => {
     const allGroups = generateProxyGroups(generateOpts);

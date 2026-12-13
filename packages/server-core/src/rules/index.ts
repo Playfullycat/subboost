@@ -1,4 +1,4 @@
-import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-group-modules";
+import { PROXY_GROUP_MODULES, type ProxyGroupModule } from "@subboost/core/generator/proxy-group-modules";
 import {
   buildCnRuleCandidatesFromSources,
   buildCnRuleVariantIds,
@@ -13,6 +13,7 @@ import {
   DEFAULT_RULE_PROVIDER_BASE_URL,
   RULE_CATEGORIES,
   RULE_PROVIDER_CONFIG,
+  type RuleCategory,
   type RuleSetInfo,
 } from "@subboost/core/rules/metadata";
 import {
@@ -76,11 +77,73 @@ function buildRuleUrl(key: string): string {
   return `${DEFAULT_RULE_PROVIDER_BASE_URL}/${key}`;
 }
 
-function getFeaturedRuleByPath(): Map<string, RuleSetInfo> {
+const PROXY_MODULE_CATEGORY_TO_RULE_CATEGORY: Record<ProxyGroupModule["category"], RuleCategory> = {
+  core: "common",
+  ai: "ai",
+  service: "common",
+  media: "media",
+  social: "social",
+  game: "game",
+  tech: "tech",
+  finance: "finance",
+  other: "other",
+};
+
+const GEOSITE_CATEGORY_MATCHERS: ReadonlyArray<{
+  category: RuleCategory;
+  matches: (lower: string) => boolean;
+}> = [
+  { category: "ads", matches: (lower) => lower.endsWith("@ads") || lower.startsWith("category-ads") },
+  { category: "ai", matches: (lower) => lower.startsWith("category-ai") },
+  { category: "cn", matches: (lower) => lower.endsWith("@cn") || lower.endsWith("-cn") },
+  { category: "geo", matches: (lower) => lower.startsWith("geolocation-") || lower.startsWith("tld-") },
+  { category: "game", matches: (lower) => lower.startsWith("category-games") },
+  { category: "edu", matches: (lower) => lower.startsWith("category-scholar") || lower.startsWith("category-education") },
+  { category: "media", matches: (lower) => lower.startsWith("category-media") || lower.startsWith("category-entertainment") },
+  { category: "social", matches: (lower) => lower.startsWith("category-social-media") },
+  { category: "tech", matches: (lower) => lower.startsWith("category-dev") },
+  { category: "finance", matches: (lower) => lower.startsWith("category-finance") || lower.startsWith("category-bank") },
+  { category: "shopping", matches: (lower) => lower.startsWith("category-shopping") || lower.startsWith("category-ecommerce") },
+  { category: "news", matches: (lower) => lower.startsWith("category-news") },
+];
+
+export function inferRemoteRuleCategory(type: RemoteRuleType, name: string): RuleCategory {
+  const lower = name.trim().toLowerCase();
+  if (type === "geoip") {
+    if (lower === "private") return "privacy";
+    if (lower === "cn") return "cn";
+    if (/^[a-z]{2}$/.test(lower)) return "geo";
+    return "other";
+  }
+  const matched = GEOSITE_CATEGORY_MATCHERS.find((entry) => entry.matches(lower));
+  return matched ? matched.category : "other";
+}
+
+export function getFeaturedRuleByPath(
+  curatedRules: readonly RuleSetInfo[] = ALL_RULES,
+  proxyModules: readonly ProxyGroupModule[] = PROXY_GROUP_MODULES
+): Map<string, RuleSetInfo> {
   const map = new Map<string, RuleSetInfo>();
-  for (const rule of ALL_RULES) {
+  for (const rule of curatedRules) {
     const parsed = parseRulePath(rule.url);
-    if (parsed) map.set(parsed.key, rule as RuleSetInfo);
+    if (parsed) map.set(parsed.key, rule);
+  }
+  for (const proxyModule of proxyModules) {
+    const category = PROXY_MODULE_CATEGORY_TO_RULE_CATEGORY[proxyModule.category];
+    for (const rule of proxyModule.rules) {
+      const parsed = parseRulePath(rule.path);
+      if (!parsed || map.has(parsed.key)) continue;
+      const isGeoIp = parsed.type === "geoip";
+      map.set(parsed.key, {
+        id: isGeoIp ? `${parsed.name}-ip` : parsed.name,
+        name: parsed.name,
+        nameZh: rule.name,
+        category,
+        behavior: isGeoIp ? "ipcidr" : "domain",
+        format: "mrs",
+        url: buildRuleUrl(parsed.key),
+      });
+    }
   }
   return map;
 }
@@ -102,7 +165,7 @@ function buildVerifiedRule(type: RemoteRuleType, name: string): VerifiedRuleSetI
     id: type === "geoip" ? `${name}-ip` : name,
     name,
     nameZh: name,
-    category: "other",
+    category: inferRemoteRuleCategory(type, name),
     behavior: type === "geoip" ? "ipcidr" : "domain",
     format: "mrs",
     url: buildRuleUrl(key),
@@ -333,6 +396,13 @@ export function normalizeRuleSearchType(value: string | null | undefined): RuleS
   return value && isRuleSearchType(value) ? value : "all";
 }
 
+export function normalizeRuleSearchCategory(value: string | null | undefined): RuleCategory | undefined {
+  const trimmed = value?.trim();
+  return trimmed && Object.prototype.hasOwnProperty.call(RULE_CATEGORIES, trimmed)
+    ? (trimmed as RuleCategory)
+    : undefined;
+}
+
 export function createRuleCatalogService(options: RuleCatalogServiceOptions = {}) {
   let cachedIndex: RemoteRuleIndex | null = null;
   let indexInflight: Promise<RemoteRuleIndex> | null = null;
@@ -410,19 +480,21 @@ export function createRuleCatalogService(options: RuleCatalogServiceOptions = {}
 
   async function searchRules(params: {
     keyword: string;
+    category?: RuleCategory;
     type?: RuleSearchType;
     page: number;
     size: number;
     allowStale?: boolean;
   }): Promise<RuleSearchResult> {
     const keyword = params.keyword.trim().toLowerCase();
+    const category = normalizeRuleSearchCategory(params.category);
     const type = params.type ?? "all";
     const page = Math.max(1, Math.floor(params.page));
     const size = Math.max(1, Math.floor(params.size));
     const index = await getRemoteRuleIndex({ allowStale: params.allowStale });
     const totalRules = index.geosite.length + index.geoip.length;
 
-    if (!keyword) {
+    if (!keyword && !category) {
       return {
         items: [],
         keyword: params.keyword,
@@ -437,16 +509,25 @@ export function createRuleCatalogService(options: RuleCatalogServiceOptions = {}
       };
     }
 
-    const matched: VerifiedRuleSetInfo[] = [];
+    const featuredMatched: VerifiedRuleSetInfo[] = [];
+    const uncuratedMatched: VerifiedRuleSetInfo[] = [];
     for (const candidate of buildCandidates(index, type)) {
       const rule = buildVerifiedRule(candidate.type, candidate.name);
-      if (matchRule(rule, keyword)) matched.push(rule);
+      if (category && rule.category !== category) continue;
+      if (keyword && !matchRule(rule, keyword)) continue;
+      if (!keyword && category && !featuredRuleByPath.has(`${candidate.type}/${candidate.name}.mrs`)) {
+        uncuratedMatched.push(rule);
+      } else {
+        featuredMatched.push(rule);
+      }
     }
+    const matched = [...featuredMatched, ...uncuratedMatched];
 
     const start = (page - 1) * size;
     return {
       items: matched.slice(start, start + size),
       keyword: params.keyword,
+      ...(category ? { category } : {}),
       type,
       page,
       size,

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import type { ParseResult, ParsedNode } from "@subboost/core/types/node";
-import type { RuleSetInfo } from "@subboost/core/rules/metadata";
+import type { RuleCategory, RuleSetInfo } from "@subboost/core/rules/metadata";
 import type { TemplateType } from "@subboost/core/types/config";
 import { readJsonResponse } from "./client-response";
 
@@ -50,6 +50,7 @@ export type ProductTemplateApi = {
 
 export type RulesSearchRequest = {
   keyword: string;
+  category?: RuleCategory;
   page: number;
   size: number;
   signal?: AbortSignal;
@@ -117,12 +118,13 @@ export function createRulesProductApi(options: RulesProductApiOptions = {}): Pro
       );
       return typeof data.totalRules === "number" ? data.totalRules : 0;
     },
-    searchRules: async ({ keyword, page, size, signal }) => {
+    searchRules: async ({ keyword, category, page, size, signal }) => {
       const params = new URLSearchParams({
         keyword,
         page: String(page),
         size: String(size),
       });
+      if (category) params.set("category", category);
       const data = await readJsonResponse<RulesSearchResponse>(
         await fetchImpl(`${rulesSearchEndpoint}?${params.toString()}`, { signal, cache: "no-store" })
       );

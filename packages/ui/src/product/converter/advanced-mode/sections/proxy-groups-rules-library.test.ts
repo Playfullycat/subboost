@@ -125,6 +125,9 @@ vi.mock("@subboost/core/proxy-group-name", () => ({
 }));
 vi.mock("@subboost/core/rules/metadata", () => ({
   RULE_CATEGORIES: {
+    ai: { name: "AI 服务" },
+    media: { name: "流媒体" },
+    other: { name: "其他" },
     streaming: { name: "流媒体" },
     telegram: { name: "通讯" },
   },
@@ -505,6 +508,18 @@ describe("ProxyGroupsRulesLibrary", () => {
 
     vi.clearAllMocks();
     mocks.store.customRuleSets = [
+      { id: "telegram", name: "Telegram", behavior: "ipcidr", path: "geoip/telegram.mrs", target: "Auto" },
+    ];
+    renderLibrary({ 0: [telegramRule], 1: "module:auto" });
+    mocks.captures.buttons.find((props) => props.children === "添加").onClick();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "没有新增规则集",
+      description: expect.stringContaining("1 条已存在"),
+      variant: "warning",
+    }));
+
+    vi.clearAllMocks();
+    mocks.store.customRuleSets = [
       { id: "telegram", name: "Telegram", behavior: "ipcidr", path: "geoip/telegram.mrs", target: "Custom" },
     ];
     renderLibrary({ 0: [telegramRule], 1: "module:fallback" });
@@ -607,6 +622,28 @@ describe("ProxyGroupsRulesLibrary", () => {
 
     vi.clearAllMocks();
     mocks.store.customRuleSets = [];
+    renderLibrary({ 0: [invalidRule], 1: "module:auto" });
+    mocks.captures.buttons.find((props) => props.children === "添加").onClick();
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+      title: "没有新增规则集",
+      description: expect.stringContaining("1 条无法识别"),
+      variant: "warning",
+    }));
+
+    vi.clearAllMocks();
+    mocks.store.customProxyGroups = [{ id: "custom-empty", name: "" }];
+    renderLibrary({ 0: [telegramRule], 1: "custom:custom-empty" });
+    mocks.captures.buttons.find((props) => props.children === "添加").onClick();
+    expect(mocks.store.addModuleRules).toHaveBeenCalledWith("custom-empty", [
+      expect.objectContaining({ id: "telegram" }),
+    ]);
+
+    vi.clearAllMocks();
+    mocks.store.customProxyGroups = [
+      { id: "custom-1", name: "Custom" },
+      { id: "custom-2", name: "Target" },
+    ];
+    mocks.store.customRuleSets = [];
     const emptyUrlRule = { ...invalidRule, id: "empty-url", url: "" };
     mocks.search.searchResults = [emptyUrlRule];
     renderLibrary({ 0: [emptyUrlRule], 1: "custom:custom-1" });
@@ -616,5 +653,50 @@ describe("ProxyGroupsRulesLibrary", () => {
       description: expect.stringContaining("1 条已存在"),
       variant: "warning",
     }));
+  });
+
+  it("toggles category quick-filter chips and hides redundant other-category badges", () => {
+    const setSelectedCategory = vi.fn();
+    const otherCategoryRule = {
+      id: "remote-other",
+      nameZh: "Remote Other",
+      behavior: "domain",
+      category: "other",
+      url: "https://raw.example/geosite/remote-other.mrs",
+    };
+
+    mocks.search.ruleSearchKeyword = "";
+    mocks.search.selectedCategory = "ai";
+    mocks.search.setSelectedCategory = setSelectedCategory;
+    mocks.search.searchResults = [otherCategoryRule];
+    mocks.search.totalMatched = 1;
+    mocks.search.totalRules = 500;
+
+    const { html } = renderLibrary();
+    expect(html).toContain("AI 服务");
+    expect(html).toContain("流媒体");
+    expect(html).toContain("匹配 1 · 500 规则");
+    expect(html).toContain("显示 1/1");
+    expect(html).not.toContain("其他");
+    expect(mocks.captures.addedRuleSets[0]).toEqual({ showSearchHint: false, totalRules: 500 });
+
+    const chipButtons = mocks.captures.nativeButtons.filter(
+      (props) => !String(props.className).includes("w-full"),
+    );
+    expect(chipButtons).toHaveLength(2);
+    chipButtons[0].onClick();
+    expect(setSelectedCategory).toHaveBeenCalledWith(null);
+    chipButtons[1].onClick();
+    expect(setSelectedCategory).toHaveBeenCalledWith("media");
+
+    mocks.search.searchResults = [];
+    mocks.search.totalMatched = 0;
+    expect(renderLibrary().html).toContain("未找到相关规则");
+
+    delete mocks.store.customRuleSets;
+    delete mocks.store.builtinRuleEdits;
+    delete mocks.store.customProxyGroups;
+    delete mocks.store.proxyGroupNameOverrides;
+    expect(renderLibrary().html).toContain("未找到相关规则");
   });
 });

@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { parsePagePagination } from "@subboost/core/api/pagination";
-import { RuleIndexUnavailableError, normalizeRuleSearchType } from "@subboost/server-core/rules";
+import {
+  RuleIndexUnavailableError,
+  normalizeRuleSearchCategory,
+  normalizeRuleSearchType,
+} from "@subboost/server-core/rules";
 import { searchRules } from "@local/lib/rule-catalog";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const keyword = searchParams.get("keyword") ?? "";
+  const category = normalizeRuleSearchCategory(searchParams.get("category"));
   const type = normalizeRuleSearchType(searchParams.get("type"));
   const { page, pageSize: size } = parsePagePagination(searchParams, {
     sizeParam: "size",
@@ -15,13 +20,23 @@ export async function GET(request: NextRequest) {
   });
 
   try {
-    return NextResponse.json(await searchRules({ keyword, type, page, size, allowStale: true }));
+    return NextResponse.json(
+      await searchRules({
+        keyword,
+        ...(category ? { category } : {}),
+        type,
+        page,
+        size,
+        allowStale: true,
+      })
+    );
   } catch (error) {
     if (!(error instanceof RuleIndexUnavailableError)) throw error;
     return NextResponse.json(
       {
         items: [],
         keyword,
+        ...(category ? { category } : {}),
         type,
         page,
         size,

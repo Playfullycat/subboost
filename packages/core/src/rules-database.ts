@@ -1,25 +1,13 @@
-/**
- * MetaCubeX meta-rules-dat 规则库完整索引
- * 来源: https://github.com/MetaCubeX/meta-rules-dat
- * 分支: meta
- * 
- * 说明：这里是“精选索引”（约 300+ 条），用于 Advanced Mode 的快速搜索。
- * 说明：这里是“精选索引”（约 300+ 条），用于推荐菜单和目录 diff。
- * 用户可见搜索路径必须通过远程索引校验后再展示。
- */
-
 import {
   DEFAULT_RULE_PROVIDER_BASE_URL,
   RULE_CATEGORIES,
   type RuleSetInfo,
 } from "@subboost/core/rules/metadata";
 
-// 基础 URL
 const BASE_URL = DEFAULT_RULE_PROVIDER_BASE_URL;
 export { RULE_CATEGORIES };
 export type { RuleSetInfo };
 
-// 辅助函数：创建 GeoSite 规则
 const geosite = (id: string, nameZh: string, category: keyof typeof RULE_CATEGORIES): RuleSetInfo => ({
   id,
   name: id,
@@ -30,7 +18,6 @@ const geosite = (id: string, nameZh: string, category: keyof typeof RULE_CATEGOR
   url: `${BASE_URL}/geosite/${id}.mrs`,
 });
 
-// 辅助函数：创建 GeoIP 规则
 const geoip = (id: string, name: string, nameZh: string, category: keyof typeof RULE_CATEGORIES): RuleSetInfo => ({
   id: `${id}-ip`,
   name: id,
@@ -41,9 +28,6 @@ const geoip = (id: string, name: string, nameZh: string, category: keyof typeof 
   url: `${BASE_URL}/geoip/${name}.mrs`,
 });
 
-/**
- * GeoSite 规则集（域名规则）- 完整版 300+
- */
 const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   // ==================== 广告拦截 ====================
   geosite("category-ads-all", "广告拦截 (全)", "ads"),
@@ -52,7 +36,6 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("easylist", "EasyList", "ads"),
   geosite("google@ads", "Google 广告", "ads"),
   geosite("openai@ads", "OpenAI 广告", "ads"),
-  geosite("github@ads", "GitHub 广告", "ads"),
   geosite("youtube@ads", "YouTube 广告", "ads"),
   geosite("tencent@ads", "腾讯广告", "ads"),
   geosite("netease@ads", "网易广告", "ads"),
@@ -69,10 +52,18 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("github-copilot", "GitHub Copilot", "ai"),
   geosite("google-deepmind", "Google DeepMind", "ai"),
   geosite("apple-intelligence", "Apple Intelligence", "ai"),
+  geosite("cursor", "Cursor", "ai"),
+  geosite("deepseek", "DeepSeek (深度求索)", "ai"),
+  geosite("xai", "xAI (Grok)", "ai"),
+  geosite("huggingface", "Hugging Face", "ai"),
+  geosite("poe", "Poe", "ai"),
+  geosite("groq", "Groq", "ai"),
+  geosite("category-ai-cn", "AI 服务 (中国)", "cn"),
   
   // ==================== 搜索引擎 ====================
   geosite("google", "谷歌", "common"),
   geosite("google-cn", "谷歌中国", "cn"),
+  geosite("google@cn", "谷歌国内", "cn"),
   geosite("google-trust-services", "谷歌信任服务", "common"),
   geosite("google-trust-services@cn", "谷歌信任服务中国", "cn"),
   geosite("google-play", "Google Play", "common"),
@@ -112,6 +103,8 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("naver", "Naver", "social"),
   geosite("category-social-media-!cn", "社交媒体 (非中国)", "social"),
   geosite("tiktok", "TikTok", "social"),
+  geosite("threads", "Threads", "social"),
+  geosite("bluesky", "Bluesky", "social"),
   geosite("douyin", "抖音", "cn"),
   geosite("kuaishou", "快手", "cn"),
   geosite("zhihu", "知乎", "cn"),
@@ -123,6 +116,8 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("hbo", "HBO", "media"),
   geosite("hulu", "Hulu", "media"),
   geosite("primevideo", "亚马逊视频", "media"),
+  geosite("apple-tvplus", "Apple TV+", "media"),
+  geosite("apple-music", "Apple Music", "media"),
   geosite("spotify", "Spotify", "media"),
   geosite("tidal", "Tidal", "media"),
   geosite("deezer", "Deezer", "media"),
@@ -175,6 +170,7 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   
   // ==================== 技术服务 ====================
   geosite("microsoft", "微软", "common"),
+  geosite("microsoft@cn", "微软国内", "cn"),
   geosite("microsoft-dev", "微软开发", "tech"),
   geosite("microsoft-dev@cn", "微软开发中国", "cn"),
   geosite("microsoft-pki", "微软 PKI", "tech"),
@@ -186,11 +182,13 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("gitee", "Gitee 码云", "cn"),
   geosite("apple", "苹果", "common"),
   geosite("apple-cn", "苹果中国", "cn"),
+  geosite("apple@cn", "Apple 国内", "cn"),
   geosite("apple-dev", "苹果开发者", "tech"),
   geosite("apple-dev@cn", "苹果开发者中国", "cn"),
   geosite("apple-update", "苹果更新", "common"),
   geosite("icloud", "iCloud", "common"),
   geosite("amazon", "亚马逊", "common"),
+  geosite("amazon@cn", "亚马逊国内", "cn"),
   geosite("aws", "AWS", "tech"),
   geosite("azure", "Azure", "tech"),
   geosite("digitalocean", "DigitalOcean", "tech"),
@@ -207,6 +205,11 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("docker", "Docker", "tech"),
   geosite("npmjs", "npmjs", "tech"),
   geosite("jetbrains", "JetBrains", "tech"),
+  geosite("tailscale", "Tailscale", "tech"),
+  geosite("homebrew", "Homebrew", "tech"),
+  geosite("python", "Python / PyPI", "tech"),
+  geosite("rust", "Rust / Crates", "tech"),
+  geosite("golang", "Go / Golang", "tech"),
   geosite("notion", "Notion", "tech"),
   geosite("dropbox", "Dropbox", "tech"),
   geosite("nvidia", "Nvidia", "tech"),
@@ -246,10 +249,13 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("hsbc", "汇丰银行", "finance"),
   geosite("schwab", "嘉信理财", "finance"),
   geosite("binance", "币安", "finance"),
+  geosite("okx", "OKX (欧易)", "finance"),
+  geosite("bybit", "Bybit", "finance"),
   geosite("kraken", "Kraken", "finance"),
   geosite("unionpay", "银联", "cn"),
   
   // ==================== 教育学术 ====================
+  geosite("google-scholar", "谷歌学术", "edu"),
   geosite("category-scholar-!cn", "学术资源 (非中国)", "edu"),
   geosite("category-scholar-cn", "学术资源 (中国)", "cn"),
   geosite("category-education-cn", "教育资源中国", "cn"),
@@ -335,12 +341,12 @@ const GEOSITE_RULES_RAW: RuleSetInfo[] = [
   geosite("alibaba", "阿里巴巴", "cn"),
   geosite("bytedance", "字节跳动", "cn"),
   geosite("netease", "网易", "cn"),
-  geosite("netease@!cn", "网易海外", "cn"),
+  geosite("netease@!cn", "网易海外", "media"),
   geosite("didi", "滴滴", "cn"),
   geosite("ctrip", "携程", "cn"),
   geosite("amap", "高德地图", "cn"),
   geosite("tencent-dev", "腾讯开发者", "tech"),
-  geosite("tencent@!cn", "腾讯海外", "cn"),
+  geosite("tencent@!cn", "腾讯海外", "common"),
   geosite("juejin", "掘金", "cn"),
   geosite("hupu", "虎扑", "cn"),
   geosite("nga", "NGA", "cn"),

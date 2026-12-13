@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   buildRuleSetUrlFromPath,
   extractRuleSetPathFromUrl,
+  isRetiredBuiltinRuleKey,
   isValidRuleSetPathOrUrl,
   normalizeBuiltinRuleEdits,
+  normalizeBuiltinRuleKey,
   normalizeRuleModelFromConfig,
   normalizeRuleSetPathInput,
 } from "./rule-model";
@@ -22,17 +24,31 @@ describe("rule model normalization", () => {
     expect(normalizeRuleSetPathInput("geosite/google.mrs.bak")).toBe("geosite/google.mrs.bak");
     expect(buildRuleSetUrlFromPath("/geosite/google.mrs", "https://base.example.com////")).toBe("https://base.example.com/geosite/google.mrs");
     expect(normalizeBuiltinRuleEdits(null)).toEqual({});
+    expect(normalizeBuiltinRuleKey(" module:social-other:tiktok ")).toBe("module:tiktok:tiktok");
+    expect(isRetiredBuiltinRuleKey(" module:cn:google@cn ")).toBe(true);
+    expect(isRetiredBuiltinRuleKey("module:cn:apple@cn")).toBe(false);
     expect(
       normalizeBuiltinRuleEdits({
         " ": { enabled: false },
         "module:cn:cn-ip": { enabled: false },
+        "module:cn:google@cn": { enabled: false },
+        "module:social-other:tiktok": { enabled: false },
         "module:auto:auto": { target: { kind: "module", id: " select " } },
         invalid: "bad",
         empty: {},
       })
     ).toEqual({
       "module:cn:cn-ip": { enabled: false },
+      "module:tiktok:tiktok": { enabled: false },
       "module:auto:auto": { target: { kind: "module", id: "select" } },
+    });
+    expect(
+      normalizeBuiltinRuleEdits({
+        "module:tiktok:tiktok": { target: "DIRECT" },
+        "module:social-other:tiktok": { enabled: false },
+      })
+    ).toEqual({
+      "module:tiktok:tiktok": { target: "DIRECT" },
     });
   });
 

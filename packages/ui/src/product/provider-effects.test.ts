@@ -38,12 +38,17 @@ describe("product provider active adapters", () => {
       },
     };
 
+    const secondAdapter: ProductApiAdapter = {};
     ProductApiAdapterProvider({ adapter, children: null });
+    const staleCleanup = effectMock.cleanups.shift();
+    ProductApiAdapterProvider({ adapter: secondAdapter, children: null });
 
-    expect(getActiveProductApiAdapter()).toBe(adapter);
+    expect(getActiveProductApiAdapter()).toBe(secondAdapter);
+    staleCleanup?.();
+    expect(getActiveProductApiAdapter()).toBe(secondAdapter);
     const cleanup = effectMock.cleanups.pop();
     cleanup?.();
-    expect(getActiveProductApiAdapter()).not.toBe(adapter);
+    expect(getActiveProductApiAdapter()).not.toBe(secondAdapter);
   });
 
   it("sets and clears the active product interaction adapter through the provider effect", () => {
