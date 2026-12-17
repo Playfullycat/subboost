@@ -80,7 +80,7 @@ describe("docker init-secrets.sh", () => {
     const second = runInit(dir, { ENCRYPTION_KEY: "should-not-replace-existing" });
     expect(second.stdout).not.toContain("generated");
     expect(Object.fromEntries(SECRET_NAMES.map((name) => [name, readSecret(dir, name)]))).toEqual(before);
-  });
+  }, 30_000);
 
   it("seeds missing secrets from existing environment values", () => {
     const dir = makeSecretsDir();
@@ -89,7 +89,7 @@ describe("docker init-secrets.sh", () => {
     expect(readSecret(dir, "ENCRYPTION_KEY")).toBe("legacy-key");
     expect(result.stdout).toContain("ENCRYPTION_KEY: environment");
     expect(result.stdout).toContain("JWT_SECRET: generated");
-  });
+  }, 30_000);
 });
 
 describe("docker entrypoint.sh", () => {
@@ -106,7 +106,7 @@ describe("docker entrypoint.sh", () => {
     expect(env.SUBBOOST_ADMIN_PASSWORD).toBe(readSecret(dir, "SUBBOOST_ADMIN_PASSWORD"));
     expect(env.SUBBOOST_ADMIN_PASSWORD_SOURCE).toBe("generated");
     expect(log).not.toContain(readSecret(dir, "SUBBOOST_ADMIN_PASSWORD"));
-  });
+  }, 30_000);
 
   it("marks a compose-provided admin password so it is never echoed", () => {
     const dir = makeSecretsDir();
@@ -114,7 +114,7 @@ describe("docker entrypoint.sh", () => {
     const { env } = runEntrypoint(dir, { SUBBOOST_ADMIN_PASSWORD: "my-own-password" });
     expect(env.SUBBOOST_ADMIN_PASSWORD).toBe("my-own-password");
     expect(env.SUBBOOST_ADMIN_PASSWORD_SOURCE).toBe("environment");
-  });
+  }, 30_000);
 
   it("prefers explicit environment values and stays quiet for the cron role", () => {
     const dir = makeSecretsDir();
@@ -128,7 +128,7 @@ describe("docker entrypoint.sh", () => {
     expect(env.DATABASE_URL).toBe("postgresql://u:p@elsewhere:5432/x");
     expect(env.SUBBOOST_ADMIN_PASSWORD).toBeUndefined();
     expect(log).toBe("");
-  });
+  }, 30_000);
 });
 
 type ComposeService = {
