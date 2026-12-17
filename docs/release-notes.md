@@ -1,43 +1,39 @@
-# SubBoost v2.19.0
+# SubBoost v2.20.0
 
-基于上游 [SubBoost/subboost](https://github.com/SubBoost/subboost) v2.12.0 同步合并的分支版本（完整保留本分支单文件 Docker Compose 部署、默认 DNS / Geo 镜像优化、分流分组与规则库分类筛选、以及备份恢复功能）。
+基于上游 [SubBoost/subboost](https://github.com/SubBoost/subboost) v2.12.0 的分支版本。本版本参考并吸纳了 [G1oow/SubBoost-Worker-Lite](https://github.com/G1oow/SubBoost-Worker-Lite)（AGPL-3.0-only）的视觉设计语言、静态拓扑背景素材与微动效交互细节，全面升级深浅双主题界面与仪表板体验。
 
 ## 中文
 
-### 上游 v2.12.0 功能同步
+### 界面质感与动效升级
 
-- **Tailscale 节点配置与表单编辑。** 新增在订阅源中独立管理与表单编辑 Tailscale 节点的能力，并补充协议校验与 YAML 源节点解析。认证密钥会随订阅配置下发，请妥善保管订阅链接。
-- **规则与代理组所有权及顺序修复。** 改进规则和代理组编辑模型，引入结构化目标激活与规则投影逻辑，修复移动、停用或重命名代理组后规则目标、排序与引用保持异常的问题，并支持被禁用目标自动隐藏而非误回退。
-- **首页模板选择支持「我的模板」。** 首页快速模式模板选择器现可直接选用已保存的自定义模板，并修复应用模板时覆盖正在编辑的订阅名称与备注信息的问题。
-- **表单与短屏交互体验改进。** 完善未保存内容提醒，优化短屏环境下弹窗滚动布局以及长节点列表操作体验。
+- **双主题卡片描边、高光与主色激活胶囊。** 为深色与浅色主题补充细腻的卡片描边、顶部内高光与分层阴影，将分段胶囊激活态升级为带品牌主色混入的高亮胶囊，并统一状态提示条语义令牌。
+- **可选全站拓扑流动背景。** 新增深浅两套静态拓扑 SVG 背景与顶栏一键开关（自动持久化并支持首屏无闪烁注入），在系统开启减弱动效时自动静止。
+- **独立轻量微动效层。** 新增 `SpotlightCard` 桌面悬停微光卡片、`GrowBar` 平滑占比条、`SegmentedControl` 滑动胶囊、`LoadingButton` 与 `DisclosureChevron`，全部采用无回弹过冲的平滑过渡并遵循 `prefers-reduced-motion`。
+- **顶栏滑动胶囊与移动端底栏精修。** 桌面端主导航接入共享滑动胶囊，移动端底部导航增加顶部激活指示条与安全区留白。
 
-### 安全性加固与依赖升级
+### 我的订阅仪表板与分享弹窗升级
 
-- **登录、订阅解析与规则拉取安全加固。** 引入登录请求体大小限制与未知账号排队保护，强化 YAML 语法及节点解析预算限制，并收紧远程规则索引拉取的传输与时效校验（同时保留本分支的 `TRUST_PROXY_HEADERS=cloudflare` 代理头识别）。
-- **核心依赖安全更新。** 升级 `next` 与 `eslint-config-next` 至 `16.4.6`、`eslint` 至 `10.15.0`，并通过 overrides 锁定 `effect@3.22.1`。
-
-### 分支定制完整保留
-
-- 继续保留本分支零配置单文件 `docker-compose.yml`、默认域名型海外 DoH + 静态 `hosts` 引导、动态 Geo 镜像同步、独立 `AI 服务` 分类与 `TikTok` 分组、三层规则库检索与分类快捷筛选芯片，以及加密备份恢复能力；未引入上游传统 shell 安装脚本。
+- **状态 Hero 卡片与一键全部刷新。** `/dashboard` 顶部新增运行状态 Hero 卡片，集中展示订阅总数、总节点数、最近更新时间和自动更新数量，并支持一键批量刷新全部订阅。
+- **节点协议分布与订阅健康双栏视图。** 订阅摘要接口在现有解密流程内聚合输出 `protocolCounts`（零额外数据库查询），仪表板以双栏卡片展示各协议节点占比条与订阅健康状态。
+- **订阅分享二维码弹窗与 PNG 导出。** 升级二维码弹窗为完整分享面板，包含白底圆角二维码框、可全选等宽链接框、凭据安全警示条，以及「保存二维码 PNG」「打开链接」「复制链接」三联按钮。
+- **全视口响应式优化。** 优化平板与窄屏下订阅列表行的分层布局，避免操作按钮挤压订阅名称与链接。
 
 升级步骤：运行 `docker compose pull && docker compose up -d`，数据不受影响。
 
 ## English
 
-### Synced from upstream v2.12.0
+### Theme polish, topology background, and motion layer
 
-- **Tailscale node configuration and form editing.** Added dedicated Tailscale node management and form editing inside subscription sources, along with protocol sanitization and YAML source node parsing. Authentication keys are included in generated subscription configs, so keep subscription links private.
-- **Rule and proxy group ownership and ordering fixes.** Refined rule target activation and group rule projection so moving, disabling, or renaming proxy groups preserves targets, ordering, and references reliably without unexpected fallbacks.
-- **"My Templates" in the home template picker.** Saved custom templates are now available directly in the home template picker, and applying a template no longer overwrites the subscription details currently being edited.
-- **Unsaved input warnings and dialog ergonomics.** Improved unsaved-input prompts and made dialogs more usable on short viewports and long node lists.
+- **Refined dark and light surfaces.** Added card borders, inner top highlights, layered elevation shadows, semantic status note tokens, and primary-tinted active segmented pills across both dark and light themes.
+- **Toggleable topology background.** Added dark and light static topology SVG backgrounds with a header toggle, persisted preference, and pre-paint init script to prevent theme or background flash.
+- **Reusable motion primitives.** Introduced `SpotlightCard`, `GrowBar`, `SegmentedControl`, `LoadingButton`, and `DisclosureChevron` backed by smooth zero-overshoot tween transitions and `prefers-reduced-motion` support.
+- **Navigation polish.** Upgraded desktop navigation with a shared sliding active pill and added a top active bar indicator and safe-area padding to the mobile bottom navigation bar.
 
-### Security hardening and dependency upgrades
+### Dashboard overview and QR share dialog
 
-- **Login, parser, and rule-catalog security hardening.** Added login request-body limits and unknown-account queuing, enforced YAML syntax and parser resource budgets, and hardened remote rule catalog transport and freshness checks while preserving this fork's `TRUST_PROXY_HEADERS=cloudflare` support.
-- **Dependency security updates.** Upgraded `next` and `eslint-config-next` to `16.4.6`, `eslint` to `10.15.0`, and pinned `effect@3.22.1` via overrides.
-
-### Fork customizations preserved
-
-- Retains this fork's single-file `docker-compose.yml` deployment, domain-based overseas DoH + static `hosts` bootstrap, synced Geo mirrors, dedicated `AI 服务` category and `TikTok` group, three-tier rule search with category filter chips, and encrypted backup/restore (upstream's legacy shell installer scripts remain excluded).
+- **Status Hero Card with batch refresh.** Added a top dashboard Hero card summarizing overall health, active subscriptions, total nodes, latest update timestamp, and a one-click Refresh All action.
+- **Protocol distribution and subscription health insights.** Extended subscription summary serialization with `protocolCounts` (computed in-memory with zero extra database queries) to power protocol breakdown bars and subscription health rows on `/dashboard`.
+- **Upgraded QR share dialog and PNG export.** Added a rounded white QR frame, selectable monospace URL box, credential security notice, and Save PNG, Open Link, and Copy Link actions.
+- **Responsive tablet and mobile layout.** Adjusted subscription row breakpoints below `xl` so subscription titles, URLs, and all action buttons stay cleanly aligned across desktop, tablet, and mobile viewports.
 
 Upgrade steps: run `docker compose pull && docker compose up -d`. Existing data is preserved.
