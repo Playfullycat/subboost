@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { motion, useReducedMotion } from "motion/react";
 import {
   Home,
   LayoutDashboard,
@@ -19,6 +20,8 @@ import { cn } from "@subboost/ui/lib/utils";
 import { IconButton } from "@subboost/ui/components/ui/icon-button";
 import { UserMenu, type AccountMenuItem } from "@subboost/ui/components/auth/user-menu";
 import { ThemeToggle } from "@subboost/ui/components/layout/theme-toggle";
+import { TopologyToggle } from "@subboost/ui/components/layout/topology-toggle";
+import { PILL_TRANSITION } from "@subboost/ui/motion/tokens";
 import { captureAuthConfigHandoff } from "@subboost/ui/store/config-store/auth-handoff";
 import { useConfigStore } from "@subboost/ui/store/config-store";
 import { useUserStore } from "@subboost/ui/store/user-store";
@@ -108,15 +111,18 @@ export function Header({
   extraBrandBadge = null,
   privilegedMenuItem,
   themeToggle = true,
+  topologyToggle = false,
 }: {
   mode?: HeaderMode;
   extraBrandBadge?: HeaderBrandBadge | null;
   privilegedMenuItem?: AccountMenuItem;
   /** Shells without the theme init script (always-dark surfaces) hide the toggle. */
   themeToggle?: boolean;
+  topologyToggle?: boolean;
 }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const reduceMotion = Boolean(useReducedMotion());
   const { user } = useUserStore();
   const canShowPrivilegedItem = Boolean(privilegedMenuItem && user?.isAdmin && !user.isBanned);
   const navItems = mode === "local" ? localNavItems : defaultNavItems;
@@ -154,21 +160,33 @@ export function Header({
           </div>
 
           {/* Desktop Navigation */}
-          <nav className={cn("hidden items-center rounded-full border border-seg-track-border bg-seg-track p-1 shadow-(--seg-track-shadow)", tabletMenu ? "lg:flex" : "md:flex")}>
+          <nav
+            aria-label="主导航"
+            className={cn("hidden items-center rounded-full border border-seg-track-border bg-seg-track p-1 shadow-(--seg-track-shadow)", tabletMenu ? "lg:flex" : "md:flex")}
+          >
             {visibleNavItems.map((item) => {
               const isActive = isNavItemActive(pathname, item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium transition-all duration-200",
+                    "relative z-10 inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-200",
                     isActive
-                      ? "border border-seg-active-border bg-seg-active text-seg-active-fg shadow-(--seg-active-shadow)"
+                      ? "text-seg-active-fg"
                       : "text-fg-60 hover:bg-ink/5 hover:text-fg"
                   )}
                 >
-                  <item.icon className={cn("h-3.5 w-3.5", isActive ? "text-indigo-300" : "text-fg-45")} />
+                  {isActive && (
+                    <motion.span
+                      layoutId="desktop-nav-pill"
+                      aria-hidden="true"
+                      transition={reduceMotion ? { duration: 0 } : PILL_TRANSITION}
+                      className="pointer-events-none absolute inset-0 -z-10 rounded-full border border-seg-active-border bg-seg-active shadow-(--seg-active-shadow)"
+                    />
+                  )}
+                  <item.icon className={cn("h-3.5 w-3.5", isActive ? "text-seg-active-fg" : "text-fg-45")} />
                   {item.label}
                 </Link>
               );
@@ -176,6 +194,7 @@ export function Header({
             {visiblePrivilegedItem && (
               <Link
                 href={visiblePrivilegedItem.href}
+                aria-current={isNavItemActive(pathname, visiblePrivilegedItem.href) ? "page" : undefined}
                 className={cn(
                   "ml-1 inline-flex items-center gap-2 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-medium transition-all duration-200",
                   isNavItemActive(pathname, visiblePrivilegedItem.href)
@@ -192,9 +211,10 @@ export function Header({
           {/* Right Side Actions */}
           <div className="flex items-center gap-2">
             {themeToggle && <ThemeToggle />}
+            {topologyToggle && <TopologyToggle />}
 
             {/* User Menu */}
-            <UserMenu privilegedMenuItem={privilegedMenuItem} compactAtTablet={themeToggle} />
+            <UserMenu privilegedMenuItem={privilegedMenuItem} compactAtTablet={themeToggle || topologyToggle} />
 
             {/* Mobile Menu Button */}
             <IconButton

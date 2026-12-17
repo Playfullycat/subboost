@@ -50,22 +50,29 @@ vi.mock("../../../node_modules/react/index.js", async (importOriginal) =>
 
 vi.mock("next/link", () => ({ default: (props: any) => props.children }));
 vi.mock("lucide-react", () => ({
+  Activity: () => null,
   QrCode: () => null,
   X: () => null,
   AlertTriangle: () => null,
   Check: () => null,
+  CheckCircle2: () => null,
+  ChevronRight: () => null,
   Clock: () => null,
   Copy: () => null,
   Download: () => null,
   ExternalLink: () => null,
   FileCode: () => null,
+  Layers: () => null,
+  Loader2: () => null,
   MoreVertical: () => null,
   Pencil: () => null,
   Plus: () => null,
   RefreshCw: () => null,
   Settings: () => null,
   Shield: () => null,
+  ShieldAlert: () => null,
   Trash2: () => null,
+  Waypoints: () => null,
 }));
 vi.mock("@subboost/ui/components/ui/button", () => ({
   Button: (props: any) => {

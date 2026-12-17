@@ -24,6 +24,9 @@ export interface Subscription {
   lastUpdatedAt: string | null;
   lastAccessedAt: string | null;
   createdAt: string;
+  nodeCount?: number;
+  sourceCount?: number;
+  protocolCounts?: Record<string, number>;
 }
 
 export interface RefreshSubscriptionResponse {

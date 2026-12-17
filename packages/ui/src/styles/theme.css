@@ -26,11 +26,20 @@
     --solid-label-bg: var(--color-blue-500);
     --page-glow: radial-gradient(ellipse at top, rgba(99, 102, 241, 0.15) 0%, transparent 50%);
     --page-pattern: none;
+    --topology-glow: color-mix(in oklab, var(--color-indigo-500) 13%, transparent);
+    --topology-image-opacity: 0.92;
+    --glow-primary: color-mix(in oklab, var(--color-primary-500) 15%, transparent);
+    --glow-indigo: color-mix(in oklab, var(--color-indigo-500) 10%, transparent);
+    --glow-warning: color-mix(in oklab, var(--color-amber-500) 20%, transparent);
     --surface: #141414;
     --surface-subtle: #151515;
     --surface-raised: #1a1a1a;
     --surface-popover: color-mix(in oklab, oklch(14.1% 0.005 285.823) 95%, transparent);
-    --surface-shadow: 0 0 #0000;
+    --card-border: color-mix(in oklab, #fff 12%, transparent);
+    --card-border-hover: color-mix(in oklab, #fff 20%, transparent);
+    --card-highlight: inset 0 1px 0 color-mix(in oklab, #fff 7%, transparent);
+    --surface-shadow: var(--card-highlight), 0 1px 2px color-mix(in oklab, #000 45%, transparent), 0 12px 32px -12px color-mix(in oklab, #000 65%, transparent);
+    --card-shadow-hover: var(--card-highlight), 0 2px 4px color-mix(in oklab, #000 45%, transparent), 0 20px 44px -14px color-mix(in oklab, #000 75%, transparent);
     --glass-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
     --popover-shadow: 0 25px 50px -12px color-mix(in oklab, #000 40%, transparent);
     --header-bg: color-mix(in oklab, #000 50%, transparent);
@@ -47,12 +56,25 @@
     --warning-muted-fg: color-mix(in oklab, var(--color-amber-200) 70%, transparent);
     --warning-detail-fg: color-mix(in oklab, var(--color-amber-200) 80%, transparent);
     --warning-soft-fg: color-mix(in oklab, var(--color-amber-100) 80%, transparent);
+    --warning-note-fg: color-mix(in oklab, var(--color-amber-200) 90%, transparent);
+    --warning-note-bg: color-mix(in oklab, var(--color-amber-500) 12%, transparent);
+    --warning-note-border: color-mix(in oklab, var(--color-amber-500) 32%, transparent);
     --danger-note-fg: color-mix(in oklab, var(--color-red-200) 70%, transparent);
+    --danger-note-bg: color-mix(in oklab, var(--color-red-500) 12%, transparent);
+    --danger-note-border: color-mix(in oklab, var(--color-red-500) 32%, transparent);
     --danger-detail-fg: color-mix(in oklab, var(--color-red-300) 70%, transparent);
     --danger-muted-fg: color-mix(in oklab, var(--color-red-400) 70%, transparent);
     --warning-emphasis-fg: color-mix(in oklab, var(--color-amber-300) 80%, transparent);
     --warning-strong-fg: color-mix(in oklab, var(--color-amber-300) 90%, transparent);
     --success-muted-fg: color-mix(in oklab, var(--color-green-200) 70%, transparent);
+    --success-note-fg: color-mix(in oklab, var(--color-green-200) 90%, transparent);
+    --success-note-bg: color-mix(in oklab, var(--color-green-500) 12%, transparent);
+    --success-note-border: color-mix(in oklab, var(--color-green-500) 32%, transparent);
+    --bar-ok: var(--color-primary-500);
+    --bar-ok-accent: var(--color-indigo-400);
+    --bar-warn: var(--color-amber-500);
+    --bar-warn-accent: var(--color-amber-400);
+    --bar-error: var(--color-red-400);
     --success-label-fg: var(--color-green-400);
     --primary-label-fg: var(--color-primary-300);
     --preview-node-count-fg: var(--color-primary-500);
@@ -138,10 +160,10 @@
     --seg-track-bg: color-mix(in oklab, #fff 4%, transparent);
     --seg-track-border: color-mix(in oklab, #fff 10%, transparent);
     --seg-track-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    --seg-active-bg: color-mix(in oklab, #fff 10%, transparent);
-    --seg-active-border: color-mix(in oklab, #fff 10%, transparent);
+    --seg-active-bg: color-mix(in oklab, var(--color-primary-500) 42%, var(--surface-raised));
+    --seg-active-border: color-mix(in oklab, var(--color-primary-500) 55%, transparent);
     --seg-active-fg: #fff;
-    --seg-active-shadow: 0 10px 30px rgba(15, 23, 42, 0.22);
+    --seg-active-shadow: inset 0 1px 0 color-mix(in oklab, #fff 12%, transparent), 0 8px 24px -8px color-mix(in oklab, var(--color-primary-500) 55%, transparent);
     --tab-track-bg: color-mix(in oklab, #fff 5%, transparent);
     --tab-active-bg: color-mix(in oklab, #fff 10%, transparent);
     --tab-active-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
@@ -286,11 +308,20 @@
     --page-glow: radial-gradient(640px 240px at 46% 0%, rgba(37, 99, 235, 0.14), transparent 72%),
       radial-gradient(460px 220px at 62% 6%, rgba(16, 185, 129, 0.1), transparent 70%);
     --page-pattern: radial-gradient(rgba(37, 99, 235, 0.14) 1px, transparent 1.3px);
+    --topology-glow: color-mix(in oklab, var(--color-blue-500) 10%, transparent);
+    --topology-image-opacity: 0.88;
+    --glow-primary: color-mix(in oklab, var(--color-blue-500) 12%, transparent);
+    --glow-indigo: color-mix(in oklab, var(--color-indigo-500) 10%, transparent);
+    --glow-warning: color-mix(in oklab, var(--color-amber-500) 26%, transparent);
     --surface: #fff;
     --surface-subtle: #fff;
     --surface-raised: #fff;
     --surface-popover: rgba(255, 255, 255, 0.98);
-    --surface-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 16px 40px -20px rgba(37, 99, 235, 0.22);
+    --card-border: #d3dce9;
+    --card-border-hover: #b8c7db;
+    --card-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --surface-shadow: var(--card-highlight), 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 14px -8px rgba(15, 23, 42, 0.12), 0 18px 40px -20px rgba(15, 23, 42, 0.22);
+    --card-shadow-hover: var(--card-highlight), 0 2px 4px rgba(15, 23, 42, 0.08), 0 10px 22px -12px rgba(15, 23, 42, 0.16), 0 28px 56px -24px rgba(37, 99, 235, 0.30);
     --glass-shadow: var(--surface-shadow);
     --popover-shadow: 0 20px 40px -16px rgba(15, 23, 42, 0.28);
     --header-bg: rgba(255, 255, 255, 0.75);
@@ -307,12 +338,25 @@
     --warning-muted-fg: oklch(47.3% 0.137 46.201);
     --warning-detail-fg: oklch(47.3% 0.137 46.201);
     --warning-soft-fg: oklch(47.3% 0.137 46.201);
+    --warning-note-fg: #92400e;
+    --warning-note-bg: color-mix(in oklab, var(--color-amber-500) 14%, transparent);
+    --warning-note-border: color-mix(in oklab, var(--color-amber-500) 42%, transparent);
     --danger-note-fg: #991b1b;
+    --danger-note-bg: color-mix(in oklab, var(--color-red-500) 10%, transparent);
+    --danger-note-border: color-mix(in oklab, var(--color-red-500) 38%, transparent);
     --danger-detail-fg: #991b1b;
     --danger-muted-fg: #991b1b;
     --warning-emphasis-fg: #92400e;
     --warning-strong-fg: #92400e;
     --success-muted-fg: oklch(44.8% 0.119 151.328);
+    --success-note-fg: #166534;
+    --success-note-bg: color-mix(in oklab, var(--color-green-500) 12%, transparent);
+    --success-note-border: color-mix(in oklab, var(--color-green-500) 40%, transparent);
+    --bar-ok: var(--color-primary-600);
+    --bar-ok-accent: var(--color-indigo-500);
+    --bar-warn: var(--color-amber-600);
+    --bar-warn-accent: var(--color-amber-500);
+    --bar-error: var(--color-red-500);
     --success-label-fg: var(--color-green-800);
     --primary-label-fg: var(--color-primary-800);
     --preview-node-count-fg: #1d4ed8;
@@ -396,10 +440,10 @@
     --seg-track-bg: #eef2f8;
     --seg-track-border: #e3e8f2;
     --seg-track-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
-    --seg-active-bg: #fff;
-    --seg-active-border: #e3e8f2;
-    --seg-active-fg: #0f172a;
-    --seg-active-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 6px 16px -8px rgba(37, 99, 235, 0.3);
+    --seg-active-bg: color-mix(in oklab, var(--color-primary-500) 14%, #fff);
+    --seg-active-border: color-mix(in oklab, var(--color-primary-500) 30%, transparent);
+    --seg-active-fg: var(--color-primary-700);
+    --seg-active-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 6px 16px -8px color-mix(in oklab, var(--color-primary-500) 45%, transparent);
     --tab-track-bg: #eef2f8;
     --tab-active-bg: #fff;
     --tab-active-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 6px 16px -8px rgba(37, 99, 235, 0.3);
@@ -538,6 +582,10 @@
   [data-theme="dark"] .theme-when-light {
     display: none;
   }
+
+  [data-topology="off"] .topology-background {
+    display: none;
+  }
 }
 
 /* Project scales: registered here so their utilities exist; the dark values match the block above. */
@@ -574,6 +622,8 @@
   --color-surface-subtle: var(--surface-subtle);
   --color-surface-raised: var(--surface-raised);
   --color-surface-popover: var(--surface-popover);
+  --color-card-border: var(--card-border);
+  --color-card-border-hover: var(--card-border-hover);
   --color-header: var(--header-bg);
   --color-overlay: var(--overlay);
   --color-popover-arrow: var(--popover-arrow);
@@ -587,12 +637,25 @@
   --color-warning-muted-fg: var(--warning-muted-fg);
   --color-warning-detail-fg: var(--warning-detail-fg);
   --color-warning-soft-fg: var(--warning-soft-fg);
+  --color-warning-note-fg: var(--warning-note-fg);
+  --color-warning-note-bg: var(--warning-note-bg);
+  --color-warning-note-border: var(--warning-note-border);
   --color-danger-note-fg: var(--danger-note-fg);
+  --color-danger-note-bg: var(--danger-note-bg);
+  --color-danger-note-border: var(--danger-note-border);
   --color-danger-detail-fg: var(--danger-detail-fg);
   --color-danger-muted-fg: var(--danger-muted-fg);
   --color-warning-emphasis-fg: var(--warning-emphasis-fg);
   --color-warning-strong-fg: var(--warning-strong-fg);
   --color-success-muted-fg: var(--success-muted-fg);
+  --color-success-note-fg: var(--success-note-fg);
+  --color-success-note-bg: var(--success-note-bg);
+  --color-success-note-border: var(--success-note-border);
+  --color-bar-ok: var(--bar-ok);
+  --color-bar-ok-accent: var(--bar-ok-accent);
+  --color-bar-warn: var(--bar-warn);
+  --color-bar-warn-accent: var(--bar-warn-accent);
+  --color-bar-error: var(--bar-error);
   --color-success-label-fg: var(--success-label-fg);
   --color-primary-label-fg: var(--primary-label-fg);
   --color-preview-node-count-fg: var(--preview-node-count-fg);

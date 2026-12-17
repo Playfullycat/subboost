@@ -83,11 +83,52 @@ vi.mock("@local/components/change-password-card", () => ({
   ChangePasswordCard: () => null,
 }));
 
+vi.mock("@subboost/ui/styles/globals.css", () => ({}));
+
+vi.mock("@subboost/ui/components/layout/footer", () => ({
+  Footer: (props: any) => React.createElement("footer", null, `Footer:${props.mode}:${props.buildVersion}`),
+}));
+
+vi.mock("@subboost/ui/components/layout/mobile-nav", () => ({
+  MobileNav: (props: any) => React.createElement("nav", null, `MobileNav:${props.mode}`),
+}));
+
+vi.mock("@subboost/ui/components/layout/scroll-lock-stabilizer", () => ({
+  ScrollLockStabilizer: () => null,
+}));
+
+vi.mock("@subboost/ui/components/layout/topology-background", () => ({
+  TopologyBackground: () => React.createElement("div", { "data-testid": "topology-background" }),
+}));
+
+vi.mock("@subboost/ui/components/ui/confirm-dialog", () => ({
+  ConfirmDialogHost: () => null,
+}));
+
+vi.mock("@subboost/ui/components/ui/toaster", () => ({
+  Toaster: () => null,
+}));
+
+vi.mock("@local/components/install-prompt", () => ({
+  InstallPrompt: () => null,
+}));
+
+vi.mock("@local/components/local-header", () => ({
+  LocalHeader: () => React.createElement("header", null, "LocalHeader"),
+}));
+
+vi.mock("@subboost/server-core/app-version", () => ({
+  resolveAppVersionInfo: () => ({ buildVersion: "2.19.0" }),
+}));
+
 vi.mock("@local/components/local-login", () => ({
   LocalLogin: () => React.createElement("main", null, "LocalLogin"),
 }));
 
+import { THEME_INIT_SCRIPT } from "@subboost/ui/theme/theme-init-script";
+import { TOPOLOGY_INIT_SCRIPT } from "@subboost/ui/theme/topology";
 import DashboardPage from "./dashboard/page";
+import RootLayout from "./layout";
 import LoginPage from "./login/page";
 import SettingsPage from "./dashboard/settings/page";
 import manifest from "./manifest";
@@ -122,6 +163,23 @@ describe("local app pages and adapters", () => {
         { src: "/icons/maskable-512.png", sizes: "512x512", purpose: "maskable" },
       ],
     });
+  });
+
+  it("renders the local root layout with init scripts and layered topology background", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(RootLayout, null, React.createElement("section", null, "PageBody"))
+    );
+
+    expect(html).toContain('data-theme="dark"');
+    expect(html).toContain('data-topology="on"');
+    expect(html).toContain(THEME_INIT_SCRIPT);
+    expect(html).toContain(TOPOLOGY_INIT_SCRIPT);
+    expect(html).toContain('data-testid="topology-background"');
+    expect(html).toContain('class="relative z-10 min-h-screen bg-gradient-radial flex flex-col"');
+    expect(html.indexOf('data-testid="topology-background"')).toBeLessThan(html.indexOf("LocalHeader"));
+    expect(html).toContain("PageBody");
+    expect(html).toContain("Footer:local:2.19.0");
+    expect(html).toContain("MobileNav:local");
   });
 
   it("renders the local login page wrapper", () => {

@@ -38,7 +38,11 @@ vi.mock("next/link", async () => {
   return {
     default: (props: any) => {
       mocks.links.push(props);
-      return ReactModule.createElement("a", { href: props.href, className: props.className }, props.children);
+      return ReactModule.createElement(
+        "a",
+        { href: props.href, className: props.className, "aria-current": props["aria-current"] },
+        props.children
+      );
     },
   };
 });
@@ -102,17 +106,26 @@ describe("MobileNav", () => {
 
     const { html, links, setter } = renderMobileNav({}, { activeHash: "config" });
 
+    expect(html).toContain('aria-label="移动端导航"');
+    expect(html).toContain("pb-[env(safe-area-inset-bottom)]");
     expect(html).toContain("配置");
     expect(html).toContain("预览");
     expect(html).not.toContain("AI");
     expect(html).not.toContain("我的");
-    expect(html).toContain("text-indigo-400");
+    expect(html).toContain("text-primary-400");
+    expect(html).toContain("text-fg-45 hover:text-fg-70");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain("bg-primary-500");
 
     links.find((link) => link.href === "/#config").onClick({ preventDefault });
     expect(preventDefault).toHaveBeenCalled();
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
     expect(window.history.replaceState).toHaveBeenCalledWith(null, "", "/#config");
     expect(setter).toHaveBeenCalledWith("config");
+
+    vi.stubGlobal("document", { getElementById: vi.fn(() => null) });
+    links.find((link) => link.href === "/#preview").onClick({ preventDefault });
+    expect(setter).toHaveBeenCalledWith("preview");
   });
 
   it("renders authenticated default navigation without intercepting hash clicks away from home", () => {
@@ -124,7 +137,9 @@ describe("MobileNav", () => {
 
     expect(html).toContain("AI");
     expect(html).toContain("我的");
-    expect(html).toContain("text-indigo-400");
+    expect(html).toContain("text-primary-400");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain("bg-primary-500");
     links.find((link) => link.href === "/#ai").onClick({ preventDefault });
     expect(preventDefault).not.toHaveBeenCalled();
   });

@@ -31,10 +31,14 @@ import {
   resolveAutoUpdateIntervalPolicy,
   type AutoUpdateIntervalPolicyOverride,
 } from "@subboost/core/subscription/auto-update-interval";
+import { DashboardHero } from "@subboost/ui/dashboard/dashboard-hero";
+import { DashboardInsights } from "@subboost/ui/dashboard/dashboard-insights";
 import { DashboardStatsCards } from "@subboost/ui/dashboard/dashboard-stats-cards";
+import { buildDashboardOverview } from "@subboost/ui/dashboard/dashboard-summary";
 import { formatDashboardDate, formatIntervalLabel } from "@subboost/ui/dashboard/dashboard-format";
 import { buildRefreshSubscriptionSuccessToast } from "@subboost/ui/dashboard/dashboard-refresh-toast";
 import { copyTextToClipboard } from "@subboost/ui/lib/clipboard";
+import { SpotlightCard } from "@subboost/ui/motion/spotlight-card";
 import {
   buildAutoUpdateDisabledNotice,
   buildNodeQuotaWarning,
@@ -118,6 +122,7 @@ export function SubscriptionDashboardSurface({ adapter }: Props) {
   const [autoUpdateHours, setAutoUpdateHours] = React.useState<number>(autoUpdatePolicy.defaultHours);
   const [savingSettings, setSavingSettings] = React.useState(false);
   const [resettingLink, setResettingLink] = React.useState(false);
+  const [refreshingAll, setRefreshingAll] = React.useState(false);
   const resetLinkPending = React.useRef(false);
 
   React.useEffect(() => {
@@ -223,7 +228,7 @@ export function SubscriptionDashboardSurface({ adapter }: Props) {
   };
 
   const refreshSubscription = async (id: string) => {
-    if (refreshingId) return;
+    if (refreshingId || refreshingAll) return;
     setRefreshingId(id);
     try {
       const data = await adapter.refreshSubscription(id);
@@ -234,6 +239,42 @@ export function SubscriptionDashboardSurface({ adapter }: Props) {
       toast({ title: error instanceof Error ? error.message : "刷新失败，请稍后重试", variant: "destructive" });
     } finally {
       setRefreshingId(null);
+    }
+  };
+
+  const refreshAllSubscriptions = async () => {
+    if (refreshingAll || refreshingId || subscriptions.length === 0) return;
+    setRefreshingAll(true);
+    let succeeded = 0;
+    let failed = 0;
+    try {
+      for (const sub of subscriptions) {
+        try {
+          await adapter.refreshSubscription(sub.id);
+          succeeded += 1;
+        } catch (error) {
+          console.error("Failed to refresh subscription:", error);
+          failed += 1;
+        }
+      }
+      await fetchSubscriptions();
+      if (failed === 0) {
+        toast({ title: `已刷新全部 ${succeeded} 条订阅`, variant: "success" });
+      } else if (succeeded === 0) {
+        toast({
+          title: `批量刷新失败（${failed} 条订阅）`,
+          description: "原有可用节点已保留，请稍后重试。",
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: `批量刷新完成：${succeeded} 条成功，${failed} 条失败`,
+          description: "失败的订阅已保留原有可用节点。",
+          variant: "warning",
+        });
+      }
+    } finally {
+      setRefreshingAll(false);
     }
   };
 
@@ -341,34 +382,40 @@ export function SubscriptionDashboardSurface({ adapter }: Props) {
 
   const newSubscriptionHref = adapter.newSubscriptionHref ?? "/?newSubscription=1";
   const editSubscriptionHref = adapter.editSubscriptionHref ?? ((sub: Subscription) => `/?editSubscriptionId=${sub.id}`);
+  const overview = buildDashboardOverview(subscriptions, editSubscriptionHref);
 
   return (
     <div className="container mx-auto px-4 py-8">
       {adapter.renderAnnouncement?.({ user })}
 
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-2xl font-bold mb-1">我的订阅</h1>
-          <p className="text-fg-50">管理您的订阅链接</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {adapter.renderHeaderActions?.({ user })}
-          <Button asChild className="gap-2">
-            <Link href={newSubscriptionHref}>
-              <Plus className="h-4 w-4" />
-              新建订阅
-            </Link>
-          </Button>
-        </div>
-      </div>
+      <DashboardHero
+        overview={overview}
+        newSubscriptionHref={newSubscriptionHref}
+        extraActions={adapter.renderHeaderActions?.({ user })}
+        onRefreshAll={refreshAllSubscriptions}
+        refreshingAll={refreshingAll}
+      />
 
       {adapter.beforeStatsSlot}
 
-      <DashboardStatsCards subscriptionCount={subscriptions.length} user={user} />
+      <DashboardStatsCards
+        subscriptionCount={subscriptions.length}
+        user={user}
+        overview={overview}
+      />
+
+      {!isLoading && subscriptions.length > 0 ? (
+        <DashboardInsights overview={overview} />
+      ) : null}
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <CardTitle>订阅列表</CardTitle>
+          {subscriptions.length > 0 ? (
+            <span className="rounded-full border border-ink/10 bg-ink/5 px-2.5 py-0.5 text-xs font-medium tabular-nums text-fg-60">
+              {subscriptions.length} 条
+            </span>
+          ) : null}
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -390,13 +437,14 @@ export function SubscriptionDashboardSurface({ adapter }: Props) {
               </Button>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {subscriptions.map((sub) => (
                 <SubscriptionRow
                   key={sub.id}
                   sub={sub}
                   copiedId={copiedId}
                   refreshingId={refreshingId}
+                  refreshingAll={refreshingAll}
                   editHref={editSubscriptionHref(sub)}
                   onCopy={copyToClipboard}
                   onDelete={deleteSubscription}
@@ -491,6 +539,7 @@ function SubscriptionRow({
   sub,
   copiedId,
   refreshingId,
+  refreshingAll,
   editHref,
   onCopy,
   onDelete,
@@ -501,6 +550,7 @@ function SubscriptionRow({
   sub: Subscription;
   copiedId: string | null;
   refreshingId: string | null;
+  refreshingAll: boolean;
   editHref: string;
   onCopy: (subscriptionUrl: string, id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
@@ -511,47 +561,55 @@ function SubscriptionRow({
   const quotaWarning = buildNodeQuotaWarning(sub.autoUpdateState);
   const quotaDisabled = isNodeQuotaAutoUpdateDisabled(sub.autoUpdateState);
   return (
-    <div className="flex flex-col gap-3 p-4 rounded-lg bg-ink/5 border border-ink/10 hover:border-ink/20 transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <div className="flex min-w-0 flex-1 items-start gap-4 sm:items-center">
-        <div className="p-2 rounded-lg bg-ink/10">
-          <FileCode className="h-5 w-5 text-primary-500" />
+    <div className="flex flex-col gap-3 rounded-xl border border-ink/10 bg-ink/5 p-4 transition-[border-color] duration-200 hover:border-card-border-hover xl:flex-row xl:items-center xl:justify-between xl:gap-4">
+      <div className="flex min-w-0 flex-1 items-start gap-3.5 xl:items-center">
+        <div className="rounded-xl border border-ink/10 bg-surface p-2.5 shrink-0">
+          <FileCode className="h-4 w-4 text-primary-500" aria-hidden="true" />
         </div>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="min-w-0 flex-1 truncate font-medium">{sub.name}</h3>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="min-w-0 truncate font-medium text-fg">{sub.name}</h3>
+            {typeof sub.nodeCount === "number" ? (
+              <span className="inline-flex shrink-0 items-center rounded-full border border-ink/10 bg-surface px-2 py-0.5 text-xs tabular-nums text-fg-60">
+                {sub.nodeCount} 节点
+              </span>
+            ) : null}
+            {sub.autoUpdateInterval ? (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary-500/25 bg-primary-500/10 px-2 py-0.5 text-xs text-primary-300">
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                每 {formatIntervalLabel(sub.autoUpdateInterval)}
+              </span>
+            ) : null}
+            {quotaWarning ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-warning-note-border bg-warning-note-bg px-2 py-0.5 text-xs text-warning-note-fg">
+                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {quotaWarning}{quotaDisabled ? "，自动更新已关闭" : ""}
+              </span>
+            ) : null}
+            {!quotaDisabled && !sub.autoUpdateInterval && sub.autoUpdateState.disabledAt && sub.autoUpdateState.disabledReason ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-warning-note-border bg-warning-note-bg px-2 py-0.5 text-xs text-warning-note-fg">
+                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                自动更新已关闭：{sub.autoUpdateState.disabledReason}
+              </span>
+            ) : null}
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-50">
+          <p className="mt-1.5 truncate font-mono text-xs text-fg-45" title={sub.subscriptionUrl}>
+            {sub.subscriptionUrl}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-50">
             <span className="flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5" />
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
               创建于 {formatDashboardDate(sub.createdAt)}
             </span>
             <span className="flex items-center gap-1">
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               更新于 {formatDashboardDate(sub.lastUpdatedAt)}
             </span>
-            {sub.autoUpdateInterval && (
-              <span className="flex items-center gap-1">
-                <RefreshCw className="h-3.5 w-3.5" />
-                每 {formatIntervalLabel(sub.autoUpdateInterval)} 刷新缓存
-              </span>
-            )}
-            {quotaWarning && (
-              <span className="flex items-center gap-1 text-amber-300">
-                <AlertTriangle className="h-3.5 w-3.5" />
-                {quotaWarning}{quotaDisabled ? "，自动更新已关闭" : ""}
-              </span>
-            )}
-            {!quotaDisabled && !sub.autoUpdateInterval && sub.autoUpdateState.disabledAt && sub.autoUpdateState.disabledReason && (
-              <span className="flex items-center gap-1 text-amber-300">
-                <AlertTriangle className="h-3.5 w-3.5" />
-                自动更新已关闭：{sub.autoUpdateState.disabledReason}
-              </span>
-            )}
           </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-ink/5 pt-2.5 xl:shrink-0 xl:justify-end xl:border-t-0 xl:pt-0">
         <Button asChild variant="ghost" size="sm" className="gap-0 sm:gap-2" title="回到首页编辑该订阅（更新后链接不变）">
           <Link href={editHref}>
             <Pencil className="h-4 w-4" />
@@ -572,7 +630,7 @@ function SubscriptionRow({
           variant="ghost"
           size="sm"
           onClick={() => void onRefresh(sub.id)}
-          disabled={refreshingId === sub.id}
+          disabled={refreshingId === sub.id || refreshingAll}
           className="gap-0 sm:gap-2"
           title="重新生成配置并刷新缓存"
         >
@@ -598,7 +656,7 @@ function SubscriptionRow({
             </>
           )}
         </Button>
-        <SubscriptionQrButton url={sub.subscriptionUrl} />
+        <SubscriptionQrButton url={sub.subscriptionUrl} name={sub.name} />
         <Button
           variant="ghost"
           size="sm"
@@ -638,19 +696,17 @@ function QuickActionCard({
   description: string;
 }) {
   return (
-    <Link href={href}>
-      <Card className="cursor-pointer hover:border-ink/20 transition-colors">
-        <CardContent className="pt-6">
-          <div className="flex items-center gap-4">
-            <div className={`p-3 rounded-lg ${iconClassName}`}>{icon}</div>
-            <div>
-              <h3 className="font-medium">{title}</h3>
-              <p className="text-sm text-fg-50">{description}</p>
-            </div>
-            <ExternalLink className="ml-auto h-5 w-5 text-fg-40" />
+    <Link href={href} className="block">
+      <SpotlightCard className="cursor-pointer p-4 sm:p-5">
+        <div className="flex items-center gap-4">
+          <div className={`p-2.5 rounded-xl ${iconClassName}`}>{icon}</div>
+          <div className="min-w-0">
+            <h3 className="font-medium text-fg">{title}</h3>
+            <p className="text-sm text-fg-50">{description}</p>
           </div>
-        </CardContent>
-      </Card>
+          <ExternalLink className="ml-auto h-4 w-4 shrink-0 text-fg-40" aria-hidden="true" />
+        </div>
+      </SpotlightCard>
     </Link>
   );
 }

@@ -47,11 +47,11 @@ export function MobileNav({ mode = "default" }: { mode?: "default" | "local" }) 
   const items = mode === "local" ? localMobileNavItems : defaultMobileNavItems;
   const visibleItems = user ? items : items.filter((i) => !i.authOnly);
 
-  // 只在移动端显示
   return (
     <nav
+      aria-label="移动端导航"
       className={cn(
-        "fixed bottom-0 left-0 right-0 z-50 md:hidden border-t border-ink/5 bg-header backdrop-blur-xl",
+        "fixed bottom-0 left-0 right-0 z-50 md:hidden border-t border-ink/5 bg-header backdrop-blur-xl pb-[env(safe-area-inset-bottom)]",
         zeroRightClassName
       )}
     >
@@ -68,6 +68,7 @@ export function MobileNav({ mode = "default" }: { mode?: "default" | "local" }) 
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? "page" : undefined}
               onClick={(event) => {
                 if (item.hash && isHome) {
                   event.preventDefault();
@@ -78,10 +79,16 @@ export function MobileNav({ mode = "default" }: { mode?: "default" | "local" }) 
                 }
               }}
               className={cn(
-                "flex flex-col items-center justify-center gap-1 w-full h-full transition-colors",
-                isActive ? "text-indigo-400" : "text-fg-40 hover:text-fg-60"
+                "relative flex flex-col items-center justify-center gap-1 w-full h-full transition-colors",
+                isActive ? "text-primary-400" : "text-fg-45 hover:text-fg-70"
               )}
             >
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-1/2 h-0.5 w-8 -translate-x-1/2 rounded-full bg-primary-500"
+                />
+              )}
               <item.icon className="h-5 w-5" />
               <span className="text-xs font-medium">{item.label}</span>
             </Link>

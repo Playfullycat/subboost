@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NodeNameFilterConfigError } from "@subboost/core/subscription/node-name-filter";
 import {
   areSubscriptionUrlListsEquivalent,
+  countNodeProtocols,
   normalizeSubscriptionConfigForPersistence,
   normalizeSubscriptionInfoForPersistence,
   normalizeSubscriptionName,
@@ -17,11 +18,13 @@ describe("subscription CRUD shared helpers", () => {
     expect(normalizeSubscriptionName("  Demo  ")).toBe("Demo");
     expect(normalizeSubscriptionName(123)).toBe("");
     expect(normalizeSubscriptionUrlList([" https://example.com/sub ", 123, ""])).toEqual(["https://example.com/sub"]);
+    expect(normalizeSubscriptionUrlList(null)).toEqual([]);
     expect(
       normalizeSubscriptionNodeList([
         { name: "Node", type: "ss", server: "node.example.com", port: 443, "dialer-proxy": "proxy" },
       ] as any)
     ).toEqual([{ name: "Node", type: "ss", server: "node.example.com", port: 443 }]);
+    expect(normalizeSubscriptionNodeList("not-an-array")).toEqual([]);
     expect(normalizeSubscriptionInfoForPersistence({ upload: 1, download: 2, total: 3, ignored: "x" })).toEqual({
       upload: 1,
       download: 2,
@@ -29,30 +32,36 @@ describe("subscription CRUD shared helpers", () => {
     });
     expect(areSubscriptionUrlListsEquivalent(["b", "a"], ["a", "b"])).toBe(true);
     expect(areSubscriptionUrlListsEquivalent(["a"], ["a", "b"])).toBe(false);
+    expect(areSubscriptionUrlListsEquivalent(["a", "b"], ["a", "c"])).toBe(false);
   });
 
   it("strictly validates persisted node lists without blocking unknown forward-compatible types", () => {
     expect(
       validateSubscriptionNodeList([
-        { name: "Future", type: "future-protocol", server: "future.example.com", port: 443, "dialer-proxy": "x" },
+        { name: "Future", type: "future-protocol", server: "future.example.com", port: 443, password: null, "dialer-proxy": "x" },
         { name: "Direct", type: "direct" },
         { name: "DNS", type: "dns" },
         { name: "Relay", type: "relay", proxies: ["Future"] },
+        { name: "TS", type: "Tailscale", "auth-key": "tskey-1" },
       ])
     ).toEqual([
-      { name: "Future", type: "future-protocol", server: "future.example.com", port: 443 },
+      { name: "Future", type: "future-protocol", server: "future.example.com", port: 443, password: null },
       { name: "Direct", type: "direct" },
       { name: "DNS", type: "dns" },
       { name: "Relay", type: "relay", proxies: ["Future"] },
+      { name: "TS", type: "tailscale", "auth-key": "tskey-1" },
     ]);
 
     for (const [value, message] of [
       ["bad", "节点列表必须是数组"],
       [[null], "节点 #1 必须是对象"],
-      [[{ name: "", type: "ss", server: "x", port: 1 }], "节点 #1 缺少有效名称"],
+      [[{ name: 123, type: "ss", server: "x", port: 1 }], "节点 #1 缺少有效名称"],
+      [[{ name: "A", type: 123, server: "x", port: 1 }], "节点 #1 缺少有效类型"],
       [[{ name: "A", type: "ss", server: "", port: 1 }], "节点 #1 缺少有效服务器地址"],
       [[{ name: "A", type: "ss", server: "x", port: 0 }], "节点 #1 的端口"],
       [[{ name: "A", type: "relay", proxies: [""] }], "relay proxies"],
+      [[{ name: "A", type: "tailscale", "control-url": "ftp://bad" }], "Tailscale control-url"],
+      [[{ name: "A", type: "ss", server: "x", port: 443, password: { nested: true } }], "password 必须是字符串或可无损表示的整数"],
     ] as const) {
       expect(() => validateSubscriptionNodeList(value)).toThrow(message);
     }
@@ -98,6 +107,10 @@ describe("subscription CRUD shared helpers", () => {
         { existingConfig: { old: true }, defaultSmartNodeMatchingEnabled: true }
       )
     ).toEqual({ old: true, smartNodeMatchingEnabled: true });
+
+    expect(
+      normalizeSubscriptionConfigForPersistence({ config: { sources: [] } })
+    ).toEqual({});
   });
 
   it("strictly normalizes a persisted node name filter after config merge", () => {
@@ -194,6 +207,30 @@ describe("subscription CRUD shared helpers", () => {
     }
   });
 
+  it("counts normalized node protocols sorted by count descending then name ascending", () => {
+    const counts = countNodeProtocols([
+      { type: "VMess" },
+      { type: "  vmess  " },
+      { type: "trojan" },
+      { type: "ss" },
+      { type: "SS" },
+      { type: "vless" },
+      { type: "   " },
+      { type: "" },
+      { type: 123 },
+      {},
+      null as any,
+    ]);
+
+    expect(counts).toEqual({
+      ss: 2,
+      vmess: 2,
+      trojan: 1,
+      vless: 1,
+    });
+    expect(Object.keys(counts)).toEqual(["ss", "vmess", "trojan", "vless"]);
+  });
+
   it("serializes summary and detail response data", () => {
     const subscription = {
       id: "sub-1",
@@ -217,7 +254,11 @@ describe("subscription CRUD shared helpers", () => {
     };
     const secrets = {
       urls: ["https://example.com/sub"],
-      nodes: [{ name: "Node" }],
+      nodes: [
+        { name: "Node 1", type: "VLESS" },
+        { name: "Node 2", type: "ss" },
+        { name: "Node 3", type: "vless" },
+      ],
       config: { sources: [{ id: "source-1" }], smartNodeMatchingEnabled: false },
       subscriptionInfo: { total: 4096 },
     };
@@ -231,8 +272,9 @@ describe("subscription CRUD shared helpers", () => {
       })
     ).toMatchObject({
       id: "sub-1",
-      nodeCount: 1,
+      nodeCount: 3,
       sourceCount: 1,
+      protocolCounts: { vless: 2, ss: 1 },
       smartNodeMatchingEnabled: false,
       cacheExpiresAt: "2026-06-01T01:00:00.000Z",
       lastAccessedAt: null,
@@ -256,16 +298,36 @@ describe("subscription CRUD shared helpers", () => {
       })
     ).toMatchObject({
       urls: ["https://example.com/sub"],
-      nodes: [{ name: "Node" }],
+      nodes: secrets.nodes,
       config: secrets.config,
       subscriptionInfo: { total: 4096 },
       createdAt: new Date("2026-06-01T00:00:00.000Z"),
     });
-    expect(
-      serializeSubscriptionDetailData(subscription, secrets, {
-        subscriptionUrl: "https://subboost.example/s/token-1",
-        includeLastAttemptedAt: false,
-      }).autoUpdateState
-    ).not.toHaveProperty("lastAttemptedAt");
+    const detailWithoutCounts = serializeSubscriptionDetailData(subscription, secrets, {
+      subscriptionUrl: "https://subboost.example/s/token-1",
+      includeFailureSourceState: false,
+      includeLastAttemptedAt: false,
+    });
+    expect(detailWithoutCounts.autoUpdateState).not.toHaveProperty("failureSourceState");
+    expect(detailWithoutCounts.autoUpdateState).not.toHaveProperty("lastAttemptedAt");
+    expect(detailWithoutCounts).not.toHaveProperty("protocolCounts");
+
+    const minimalSummary = serializeSubscriptionSummaryData(
+      {
+        id: "sub-min",
+        name: "Minimal",
+        token: "token-min",
+        isPrimary: false,
+      },
+      { config: {}, nodes: [] },
+      { subscriptionUrl: "https://subboost.example/s/token-min" }
+    );
+    expect(minimalSummary).toMatchObject({
+      id: "sub-min",
+      autoUpdateInterval: null,
+    });
+    expect(minimalSummary).not.toHaveProperty("cacheExpiresAt");
+    expect(minimalSummary).not.toHaveProperty("createdAt");
+    expect(minimalSummary).not.toHaveProperty("updatedAt");
   });
 });

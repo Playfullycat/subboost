@@ -190,6 +190,19 @@ export function serializeSubscriptionAutoUpdateState(
   };
 }
 
+export function countNodeProtocols(nodes: ReadonlyArray<{ type?: unknown }>): Record<string, number> {
+  const counts = new Map<string, number>();
+  for (const node of nodes) {
+    if (!isRecord(node) || typeof node.type !== "string") continue;
+    const protocol = node.type.trim().toLowerCase();
+    if (!protocol) continue;
+    counts.set(protocol, (counts.get(protocol) ?? 0) + 1);
+  }
+  return Object.fromEntries(
+    Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  );
+}
+
 export function serializeSubscriptionSummaryData(
   subscription: SubscriptionSummaryDataSource,
   secrets: Pick<SubscriptionSecretsData, "config" | "nodes">,
@@ -203,7 +216,13 @@ export function serializeSubscriptionSummaryData(
     token: subscription.token,
     subscriptionUrl: options.subscriptionUrl,
     ...(options.yamlUrl ? { yamlUrl: options.yamlUrl } : {}),
-    ...(options.includeCounts ? { nodeCount: secrets.nodes.length, sourceCount: sources.length } : {}),
+    ...(options.includeCounts
+      ? {
+          nodeCount: secrets.nodes.length,
+          sourceCount: sources.length,
+          protocolCounts: countNodeProtocols(secrets.nodes as ReadonlyArray<{ type?: unknown }>),
+        }
+      : {}),
     isPrimary: subscription.isPrimary,
     autoUpdateInterval: subscription.autoUpdateInterval ?? null,
     smartNodeMatchingEnabled: resolveSmartNodeMatchingEnabled(secrets.config),

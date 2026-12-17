@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   links: [] as any[],
+  iconButtons: [] as any[],
   userMenuProps: [] as any[],
+  motionSpanProps: [] as any[],
+  reducedMotion: false as boolean | null,
   pathname: "/",
   userState: { user: null as null | { isAdmin?: boolean; isBanned?: boolean } },
   configState: { draft: "state" },
@@ -34,7 +37,24 @@ vi.mock("next/link", async () => {
   return {
     default: (props: any) => {
       mocks.links.push(props);
-      return ReactModule.createElement("a", { href: props.href, className: props.className }, props.children);
+      return ReactModule.createElement(
+        "a",
+        { href: props.href, className: props.className, "aria-current": props["aria-current"] },
+        props.children
+      );
+    },
+  };
+});
+
+vi.mock("motion/react", async () => {
+  const ReactModule = await import("react");
+  return {
+    useReducedMotion: () => mocks.reducedMotion,
+    motion: {
+      span: ({ layoutId, transition, ...domProps }: any) => {
+        mocks.motionSpanProps.push({ layoutId, transition, ...domProps });
+        return ReactModule.createElement("span", { ...domProps, "data-layout-id": layoutId });
+      },
     },
   };
 });
@@ -51,15 +71,34 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("lucide-react", () => ({
-  Home: () => React.createElement("span", null, "home-icon"),
-  LayoutDashboard: () => React.createElement("span", null, "dashboard-icon"),
-  Library: () => React.createElement("span", null, "library-icon"),
-  HelpCircle: () => React.createElement("span", null, "help-icon"),
-  Menu: () => React.createElement("span", null, "menu-icon"),
-  X: () => React.createElement("span", null, "x-icon"),
-  LogIn: () => React.createElement("span", null, "login-icon"),
-  Shield: () => React.createElement("span", null, "shield-icon"),
+  Home: (props: any) => React.createElement("span", { className: props.className }, "home-icon"),
+  LayoutDashboard: (props: any) => React.createElement("span", { className: props.className }, "dashboard-icon"),
+  Library: (props: any) => React.createElement("span", { className: props.className }, "library-icon"),
+  HelpCircle: (props: any) => React.createElement("span", { className: props.className }, "help-icon"),
+  Menu: (props: any) => React.createElement("span", { className: props.className }, "menu-icon"),
+  X: (props: any) => React.createElement("span", { className: props.className }, "x-icon"),
+  LogIn: (props: any) => React.createElement("span", { className: props.className }, "login-icon"),
+  Shield: (props: any) => React.createElement("span", { className: props.className }, "shield-icon"),
 }));
+
+vi.mock("@subboost/ui/components/ui/icon-button", async () => {
+  const ReactModule = await import("react");
+  return {
+    IconButton: ({ label, children, ...props }: any) => {
+      mocks.iconButtons.push({ label, ...props });
+      return ReactModule.createElement(
+        "button",
+        {
+          "aria-label": label,
+          "aria-expanded": props["aria-expanded"],
+          "aria-controls": props["aria-controls"],
+          className: props.className,
+        },
+        children
+      );
+    },
+  };
+});
 
 vi.mock("@subboost/ui/components/auth/user-menu", async () => {
   const ReactModule = await import("react");
@@ -78,6 +117,13 @@ vi.mock("@subboost/ui/components/layout/theme-toggle", async () => {
   };
 });
 
+vi.mock("@subboost/ui/components/layout/topology-toggle", async () => {
+  const ReactModule = await import("react");
+  return {
+    TopologyToggle: () => ReactModule.createElement("button", null, "topology-toggle"),
+  };
+});
+
 vi.mock("@subboost/ui/store/config-store/auth-handoff", () => ({
   captureAuthConfigHandoff: mocks.captureAuthConfigHandoff,
 }));
@@ -92,6 +138,7 @@ vi.mock("@subboost/ui/store/user-store", () => ({
   useUserStore: () => mocks.userState,
 }));
 
+import { PILL_TRANSITION } from "@subboost/ui/motion/tokens";
 import { Header } from "./header";
 
 const adminPath = "/" + "admin";
@@ -99,7 +146,9 @@ const adminSettingsPath = `${adminPath}/settings`;
 
 function renderHeader(options: React.ComponentProps<typeof Header> = {}, mobileOpen = false) {
   mocks.links = [];
+  mocks.iconButtons = [];
   mocks.userMenuProps = [];
+  mocks.motionSpanProps = [];
   stateMock.enabled = true;
   stateMock.mobileOpen = mobileOpen;
   try {
@@ -113,6 +162,7 @@ describe("Header", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.pathname = "/";
+    mocks.reducedMotion = false;
     mocks.userState = { user: null };
     mocks.configState = { draft: "state" };
   });
@@ -129,16 +179,56 @@ describe("Header", () => {
     expect(html).not.toContain("我的订阅");
     expect(html).toContain("menu-icon");
     expect(mocks.userMenuProps[0]).toEqual({ privilegedMenuItem: undefined, compactAtTablet: true });
+
+    mocks.iconButtons[0].onClick();
+    expect(stateMock.setter).toHaveBeenCalledWith(true);
   });
 
   it("places the theme toggle before the user menu unless the shell hides it", () => {
     const html = renderHeader();
     expect(html.indexOf("theme-toggle")).toBeGreaterThan(-1);
     expect(html.indexOf("theme-toggle")).toBeLessThan(html.indexOf("user-menu"));
+    expect(html).not.toContain("topology-toggle");
     expect(mocks.userMenuProps[0].compactAtTablet).toBe(true);
 
     expect(renderHeader({ themeToggle: false })).not.toContain("theme-toggle");
     expect(mocks.userMenuProps[0].compactAtTablet).toBe(false);
+  });
+
+  it("renders the topology toggle next to the theme toggle only when opted in", () => {
+    const html = renderHeader({ topologyToggle: true });
+    expect(html.indexOf("theme-toggle")).toBeGreaterThan(-1);
+    expect(html.indexOf("topology-toggle")).toBeGreaterThan(html.indexOf("theme-toggle"));
+    expect(html.indexOf("topology-toggle")).toBeLessThan(html.indexOf("user-menu"));
+    expect(mocks.userMenuProps[0].compactAtTablet).toBe(true);
+
+    const topologyOnlyHtml = renderHeader({ themeToggle: false, topologyToggle: true });
+    expect(topologyOnlyHtml).not.toContain("theme-toggle");
+    expect(topologyOnlyHtml).toContain("topology-toggle");
+    expect(mocks.userMenuProps[0].compactAtTablet).toBe(true);
+  });
+
+  it("renders a shared sliding pill and high-contrast active styling on desktop nav", () => {
+    mocks.pathname = "/templates";
+    const html = renderHeader();
+
+    expect(html).toContain('aria-label="主导航"');
+    expect(html).toContain('aria-current="page"');
+    expect(mocks.motionSpanProps).toHaveLength(1);
+    expect(mocks.motionSpanProps[0]).toMatchObject({
+      layoutId: "desktop-nav-pill",
+      "aria-hidden": "true",
+      transition: PILL_TRANSITION,
+    });
+    expect(mocks.motionSpanProps[0].className).toContain("border-seg-active-border");
+    expect(mocks.motionSpanProps[0].className).toContain("bg-seg-active");
+    expect(mocks.motionSpanProps[0].className).toContain("shadow-(--seg-active-shadow)");
+    expect(html).toContain('class="h-3.5 w-3.5 text-seg-active-fg">library-icon');
+    expect(html).toContain('class="h-3.5 w-3.5 text-fg-45">home-icon');
+
+    mocks.reducedMotion = true;
+    renderHeader();
+    expect(mocks.motionSpanProps[0].transition).toEqual({ duration: 0 });
   });
 
   it("renders local navigation without default-only privileged links", () => {
@@ -217,7 +307,7 @@ describe("Header", () => {
   ] as const)("uses the tablet menu only for visible privileged navigation: $mode / $user", ({ mode, user, tabletMenu }) => {
     mocks.userState = { user };
     const html = renderHeader({ mode, privilegedMenuItem: { href: adminPath, label: "管理" } as any }, true);
-    const desktop = html.match(/<nav class="([^"]+)"/)?.[1];
+    const desktop = html.match(/<nav[^>]*class="([^"]+)"/)?.[1];
     const mobile = html.match(/id="subboost-mobile-navigation" class="([^"]+)"/)?.[1];
     expect(desktop).toContain(tabletMenu ? "lg:flex" : "md:flex");
     expect(desktop).not.toContain(tabletMenu ? "md:flex" : "lg:flex");

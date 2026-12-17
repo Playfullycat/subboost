@@ -88,9 +88,27 @@ vi.mock("@subboost/core/subscription/auto-update-interval", () => ({
       typeof override?.requireIntegerHours === "boolean" ? override.requireIntegerHours : true,
   }),
 }));
+vi.mock("@subboost/ui/dashboard/dashboard-hero", () => ({
+  DashboardHero: (props: any) => {
+    mocks.captures.hero = props;
+    return null;
+  },
+}));
+vi.mock("@subboost/ui/dashboard/dashboard-insights", () => ({
+  DashboardInsights: (props: any) => {
+    mocks.captures.insights = props;
+    return null;
+  },
+}));
 vi.mock("@subboost/ui/dashboard/dashboard-stats-cards", () => ({
   DashboardStatsCards: (props: any) => {
     mocks.captures.stats = props;
+    return null;
+  },
+}));
+vi.mock("@subboost/ui/product/subscription/subscription-qr-code", () => ({
+  SubscriptionQrButton: (props: any) => {
+    mocks.captures.qrButtons.push(props);
     return null;
   },
 }));
@@ -206,6 +224,9 @@ function renderSurface(adapter = createAdapter(), overrides: Record<number, unkn
   stateMock.setters = [];
   stateMock.runEffects = options.runEffects ?? false;
   mocks.captures.buttons = [];
+  mocks.captures.qrButtons = [];
+  mocks.captures.hero = undefined;
+  mocks.captures.insights = undefined;
   mocks.captures.stats = undefined;
   mocks.captures.settingsDialog = undefined;
   try {
@@ -259,7 +280,7 @@ function stubDocumentActions() {
 describe("SubscriptionDashboardSurface", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.captures = { buttons: [] };
+    mocks.captures = { buttons: [], qrButtons: [] };
     mocks.userStore = { user, isLoading: false, fetchUser: vi.fn() };
     mocks.confirmDialog.mockResolvedValue(true);
     mocks.clipboardWriteText.mockResolvedValue(undefined);
@@ -292,7 +313,19 @@ describe("SubscriptionDashboardSurface", () => {
     expect(mocks.captures.stats).toBeUndefined();
 
     mocks.userStore = { user: null, isLoading: false, fetchUser: vi.fn() };
-    expect(renderSurface().html).toContain("请先登录");
+    const unauthMount = renderSurface(
+      createAdapter({
+        loginHref: undefined,
+        newSubscriptionHref: undefined,
+        editSubscriptionHref: undefined,
+        settingsTitle: undefined,
+        settingsDescription: undefined,
+      }),
+      {},
+      { runEffects: true }
+    );
+    expect(unauthMount.html).toContain("请先登录");
+    expect(unauthMount.setters[1]).toHaveBeenCalledWith(false);
 
     mocks.userStore = { user, isLoading: false, fetchUser: vi.fn() };
     const { html } = renderSurface(createAdapter(), { 0: [], 1: false });
@@ -301,7 +334,26 @@ describe("SubscriptionDashboardSurface", () => {
     expect(html).not.toContain("账号临时封禁");
     expect(html).toContain("announcement");
     expect(html).toContain("extra-action");
-    expect(mocks.captures.stats).toEqual({ subscriptionCount: 0, user });
+    expect(mocks.captures.hero).toEqual(
+      expect.objectContaining({
+        newSubscriptionHref: "/new",
+        extraActions: "header-action",
+        refreshingAll: false,
+        overview: expect.objectContaining({
+          totalSubscriptions: 0,
+          overallStatus: "empty",
+        }),
+      })
+    );
+    expect(mocks.captures.insights).toBeUndefined();
+    expect(mocks.captures.stats).toEqual({
+      subscriptionCount: 0,
+      user,
+      overview: expect.objectContaining({
+        totalSubscriptions: 0,
+        overallStatus: "empty",
+      }),
+    });
     expect(mocks.captures.settingsDialog).toEqual(expect.objectContaining({ open: false, userIsAdmin: false }));
   });
 
@@ -327,6 +379,20 @@ describe("SubscriptionDashboardSurface", () => {
       "2026-01-03T00:00:00.000Z:fetch_failed"
     );
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "自动更新已关闭", variant: "warning" }));
+
+    mocks.toast.mockClear();
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn(() => "2026-01-03T00:00:00.000Z:fetch_failed"),
+      setItem: vi.fn(),
+    });
+    renderSurface(adapter, { 0: [disabledSubscription], 1: false }, { runEffects: true });
+    await flushPromises();
+    expect(mocks.toast).not.toHaveBeenCalled();
+
+    vi.stubGlobal("localStorage", {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(),
+    });
 
     renderSurface(adapter, { 0: [quotaDisabledSubscription], 1: false }, { runEffects: true });
     await flushPromises();
@@ -415,6 +481,15 @@ describe("SubscriptionDashboardSurface", () => {
     expect(dom.textarea.remove).toHaveBeenCalled();
     expect(setters[2]).toHaveBeenCalledWith("sub-1");
     expect(mocks.toast).not.toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+
+    dom.execCommand.mockReturnValueOnce(false);
+    renderSurface(createAdapter(), { 0: [subscription], 1: false, 2: "sub-1", 3: null });
+    await mocks.captures.buttons.find((props: any) => props.title === "复制订阅链接").onClick();
+    await flushPromises();
+    expect(mocks.toast).toHaveBeenCalledWith({
+      title: "复制失败，请手动复制订阅链接",
+      variant: "destructive",
+    });
   });
 
   it("downloads subscription YAML with a yaml filename instead of opening a new tab", async () => {
@@ -464,6 +539,29 @@ describe("SubscriptionDashboardSurface", () => {
       "Failed to fetch subscription YAML for download:",
       expect.objectContaining({ message: "cors" })
     );
+
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500 })));
+    renderSurface(createAdapter(), {
+      0: [{ ...subscription, name: "???" }],
+      1: false,
+      2: null,
+      3: null,
+    });
+    await mocks.captures.buttons.find((props: any) => props.title === "下载订阅配置").onClick();
+    await flushPromises();
+    expect(errorSpy).toHaveBeenLastCalledWith(
+      "Failed to fetch subscription YAML for download:",
+      expect.objectContaining({ message: "Download failed with status 500" })
+    );
+
+    renderSurface(createAdapter(), {
+      0: [{ ...subscription, name: "" }],
+      1: false,
+      2: null,
+      3: null,
+    });
+    await mocks.captures.buttons.find((props: any) => props.title === "下载订阅配置").onClick();
+    await flushPromises();
   });
 
   it("uses the adapter download URL resolver before fetching subscription YAML", async () => {
@@ -538,7 +636,7 @@ describe("SubscriptionDashboardSurface", () => {
   it("confirms link rotation, guards duplicate clicks and preserves unsaved settings", async () => {
     const link = { id: subscription.id, token: "rotated", subscriptionUrl: "https://local.subboost.test/new" };
     const adapter = createAdapter({ resetSubscriptionLink: vi.fn(async () => link) });
-    renderSurface(adapter, { 0: [subscription], 1: false, 4: true, 5: subscription, 6: "Unsaved name" });
+    renderSurface(adapter, { 0: [subscription, disabledSubscription], 1: false, 4: true, 5: subscription, 6: "Unsaved name" });
     mocks.confirmDialog.mockResolvedValueOnce(false);
     await mocks.captures.settingsDialog.onResetLink();
     expect(adapter.resetSubscriptionLink).not.toHaveBeenCalled();
@@ -548,8 +646,14 @@ describe("SubscriptionDashboardSurface", () => {
     await first;
     expect(adapter.resetSubscriptionLink).toHaveBeenCalledExactlyOnceWith(subscription.id, subscription.token);
     expect((stateMock.setters[0] as any).lastValue[0]).toEqual({ ...subscription, ...link });
+    expect((stateMock.setters[0] as any).lastValue[1]).toEqual(disabledSubscription);
     expect((stateMock.setters[5] as any).lastValue).toEqual({ ...subscription, ...link });
     expect(stateMock.setters[6]).not.toHaveBeenCalled();
+
+    renderSurface(adapter, { 0: [subscription], 1: false, 4: true, 5: disabledSubscription });
+    mocks.confirmDialog.mockResolvedValueOnce(true);
+    await mocks.captures.settingsDialog.onResetLink();
+    expect((stateMock.setters[5] as any).lastValue).toEqual(disabledSubscription);
   });
 
   it("retains the current link when reset fails", async () => {
@@ -559,6 +663,12 @@ describe("SubscriptionDashboardSurface", () => {
     await mocks.captures.settingsDialog.onResetLink();
     expect(stateMock.setters[0]).not.toHaveBeenCalled();
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
+
+    const nonErrorAdapter = createAdapter({ resetSubscriptionLink: vi.fn(async () => { throw "bad"; }) });
+    renderSurface(nonErrorAdapter, { 0: [subscription], 1: false, 4: true, 5: subscription });
+    mocks.confirmDialog.mockResolvedValueOnce(true);
+    await mocks.captures.settingsDialog.onResetLink();
+    expect(mocks.toast).toHaveBeenLastCalledWith({ title: "重置失败，请稍后重试", variant: "destructive" });
   });
 
   it("validates and saves subscription settings", async () => {
@@ -580,14 +690,14 @@ describe("SubscriptionDashboardSurface", () => {
     await mocks.captures.settingsDialog.onSave();
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "自动更新间隔必须是整数小时", variant: "warning" }));
 
-    renderSurface(adapter, { 0: [subscription], 1: false, 4: true, 5: subscription, 6: "Renamed", 7: false, 8: true, 9: 6, 10: false });
+    renderSurface(adapter, { 0: [subscription, disabledSubscription], 1: false, 4: true, 5: subscription, 6: "Renamed", 7: false, 8: true, 9: 6, 10: false });
     await mocks.captures.settingsDialog.onSave();
     expect(adapter.updateSubscriptionSettings).toHaveBeenCalledWith("sub-1", {
       name: "Renamed",
       smartNodeMatchingEnabled: false,
       autoUpdateInterval: 21600,
     });
-    expect(stateMock.setters[0]).toHaveBeenCalledWith(expect.any(Function));
+    expect((stateMock.setters[0] as any).lastValue[1]).toEqual(disabledSubscription);
     expect(stateMock.setters[4]).toHaveBeenCalledWith(false);
 
     renderSurface(adapter, {
@@ -643,5 +753,98 @@ describe("SubscriptionDashboardSurface", () => {
       "Failed to save subscription settings:",
       expect.objectContaining({ message: "save failed" })
     );
+
+    const nonErrorSaveAdapter = createAdapter({ updateSubscriptionSettings: vi.fn(async () => { throw "bad"; }) });
+    renderSurface(nonErrorSaveAdapter, { 0: [subscription], 1: false, 4: true, 5: subscription, 6: "Renamed", 7: true, 8: false, 9: 24, 10: false });
+    await mocks.captures.settingsDialog.onSave();
+    expect(mocks.toast).toHaveBeenLastCalledWith({ title: "保存失败，请稍后重试", variant: "destructive" });
+  });
+
+  it("wires overview into insights, passes name to QR button, and handles batch refresh outcomes", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const enrichedSub = {
+      ...subscription,
+      nodeCount: 12,
+      sourceCount: 2,
+      protocolCounts: { vless: 8, ss: 4 },
+    };
+
+    const allSuccessAdapter = createAdapter({
+      newSubscriptionHref: undefined,
+      editSubscriptionHref: undefined,
+      settingsTitle: undefined,
+      settingsDescription: undefined,
+    });
+    const rendered = renderSurface(allSuccessAdapter, {
+      0: [enrichedSub, disabledSubscription],
+      1: false,
+    });
+    expect(rendered.html).toContain("12 节点");
+    expect(rendered.html).toContain("https://example.com/sub");
+    expect(rendered.html).toContain("账户设置");
+    expect(rendered.html).toContain("管理您的账户和数据导出");
+    expect(mocks.captures.hero.newSubscriptionHref).toBe("/?newSubscription=1");
+    expect(mocks.captures.insights.overview.healthRows[0].editHref).toBe("/?editSubscriptionId=sub-1");
+    expect(mocks.captures.qrButtons).toEqual([
+      { url: "https://example.com/sub", name: "Primary" },
+      { url: "https://example.com/sub", name: "Disabled" },
+    ]);
+    expect(mocks.captures.insights).toEqual({
+      overview: expect.objectContaining({
+        totalSubscriptions: 2,
+        totalNodes: 12,
+        overallStatus: "warning",
+      }),
+    });
+
+    await mocks.captures.hero.onRefreshAll();
+    await flushPromises();
+    expect(allSuccessAdapter.refreshSubscription).toHaveBeenNthCalledWith(1, "sub-1");
+    expect(allSuccessAdapter.refreshSubscription).toHaveBeenNthCalledWith(2, "sub-2");
+    expect(allSuccessAdapter.fetchSubscriptions).toHaveBeenCalledTimes(1);
+    expect(rendered.setters[12]).toHaveBeenNthCalledWith(1, true);
+    expect(rendered.setters[12]).toHaveBeenLastCalledWith(false);
+    expect(mocks.toast).toHaveBeenCalledWith({
+      title: "已刷新全部 2 条订阅",
+      variant: "success",
+    });
+
+    const partialFailAdapter = createAdapter({
+      refreshSubscription: vi.fn(async (id: string) => {
+        if (id === "sub-2") throw new Error("timeout");
+        return { nodeCount: 12 };
+      }),
+    });
+    renderSurface(partialFailAdapter, { 0: [enrichedSub, disabledSubscription], 1: false });
+    await mocks.captures.hero.onRefreshAll();
+    await flushPromises();
+    expect(mocks.toast).toHaveBeenLastCalledWith({
+      title: "批量刷新完成：1 条成功，1 条失败",
+      description: "失败的订阅已保留原有可用节点。",
+      variant: "warning",
+    });
+
+    const allFailAdapter = createAdapter({
+      refreshSubscription: vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    });
+    renderSurface(allFailAdapter, { 0: [enrichedSub], 1: false });
+    await mocks.captures.hero.onRefreshAll();
+    await flushPromises();
+    expect(mocks.toast).toHaveBeenLastCalledWith({
+      title: "批量刷新失败（1 条订阅）",
+      description: "原有可用节点已保留，请稍后重试。",
+      variant: "destructive",
+    });
+
+    const guardedAdapter = createAdapter();
+    renderSurface(guardedAdapter, { 0: [enrichedSub], 1: false, 12: true });
+    await mocks.captures.hero.onRefreshAll();
+    await mocks.captures.buttons.find((props: any) => props.title === "重新生成配置并刷新缓存").onClick();
+    renderSurface(guardedAdapter, { 0: [], 1: false });
+    await mocks.captures.hero.onRefreshAll();
+    expect(guardedAdapter.refreshSubscription).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
   });
 });
