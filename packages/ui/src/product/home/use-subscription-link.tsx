@@ -356,6 +356,8 @@ export function useSubscriptionLink({
                     s.type === "url"
                       ? (tryNormalizeSubscriptionUrlInput(s.content) ?? s.content.trim())
                       : s.content,
+                  ...(typeof s.remark === "string" && s.remark.trim() ? { remark: s.remark.trim() } : {}),
+                  ...(s.standaloneGroup === true ? { standaloneGroup: true } : {}),
                   ...(typeof s.tag === "string" && s.tag.trim() ? { tag: s.tag.trim() } : {}),
                   nameTemplate:
                     typeof s.nameTemplate === "string" && s.nameTemplate.trim()

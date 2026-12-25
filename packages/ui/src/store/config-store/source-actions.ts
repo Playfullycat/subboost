@@ -35,6 +35,7 @@ import {
   withUniqueNodeNames,
 } from "./definitions";
 import type { GetState, SetAndGenerateConfig, SetState, StoreState } from "./store-types";
+import { syncStoreWithSources } from "./actions/source-group-sync";
 import { SourceImportOperationGuard, type SingleSourceImportOperation } from "./source-import-operation";
 
 type SourceActions = Pick<
@@ -107,7 +108,6 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
   };
 
   return {
-    // 设置订阅源
     setSources: (sources: SubscriptionSource[]) => {
       const prev = get().sources;
       const prevIds = new Set(prev.map((s) => s.id));
@@ -115,11 +115,17 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
       const removed = new Set(Array.from(prevIds).filter((id) => !nextIds.has(id)));
 
       if (removed.size === 0) {
-        set({ sources });
+        const synced = syncStoreWithSources(get(), sources);
+        if (!synced.changedGroups) {
+          set(synced.patch);
+          return;
+        }
+        setAndGenerateConfig(() => synced.patch);
         return;
       }
 
       setAndGenerateConfig((state) => {
+        const { patch } = syncStoreWithSources(state, sources);
         const nextNodes: ParsedNode[] = [];
         for (const node of state.nodes) {
           const next = withoutNodeSourceIds(node, removed);
@@ -134,9 +140,17 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
           nextListenerPorts[name] = port;
         }
 
-        const nextDialerProxyGroups = filterDialerProxyGroupsByAvailableNames(state.dialerProxyGroups, availableNames, state);
+        const nextDialerProxyGroups = filterDialerProxyGroupsByAvailableNames(
+          patch.dialerProxyGroups ?? state.dialerProxyGroups,
+          availableNames,
+          {
+            ...state,
+            customProxyGroups: patch.customProxyGroups ?? state.customProxyGroups,
+          }
+        );
 
         return {
+          ...patch,
           sources,
           nodes: nextNodes,
           listenerPorts: nextListenerPorts,
@@ -623,7 +637,7 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
         });
         const originCounts = new Map<string, number>();
         for (const node of normalizedCandidates) {
-          const origin = String((node as unknown as Record<string, unknown>)["_originName"] ?? node.name);
+          const origin = String((node as unknown as Record<string, unknown>)["_originName"]);
           originCounts.set(origin, (originCounts.get(origin) ?? 0) + 1);
         }
         const deletedNodeKeys = new Set<string>();
@@ -640,11 +654,7 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
 
         const normalized = normalizedCandidates
           .filter((node) => {
-            const record = node as unknown as Record<string, unknown>;
-            const origin =
-              typeof record["_originName"] === "string" && record["_originName"].trim()
-                ? String(record["_originName"])
-                : node.name;
+            const origin = String((node as unknown as Record<string, unknown>)["_originName"]);
             if (deletedNodeKeys.has(buildScopedNodeIdentityKey(origin, node))) return false;
             if ((originCounts.get(origin) ?? 0) > 1) return true;
             return !deleted.has(origin);

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildProxyProvidersFromConfig } from "./proxy-providers";
+import { buildProxyProvidersFromConfig, getSourceProxyProviderName } from "./proxy-providers";
 
 describe("proxy provider config builder", () => {
+  it("formats safe proxy provider names from source ids", () => {
+    expect(getSourceProxyProviderName(" src-1_a ")).toBe("url_src-1_a");
+    expect(getSourceProxyProviderName("airport one/hk:01")).toBe("url_airport_one_hk_01");
+  });
+
   it("returns undefined when no URL source can safely become a provider", () => {
     expect(buildProxyProvidersFromConfig({}, { testUrl: "https://test.example.com", testInterval: 60 })).toBeUndefined();
     expect(
@@ -12,7 +17,9 @@ describe("proxy provider config builder", () => {
             "bad",
             { type: "text", useProxyProviders: true, content: "https://example.com/sub" },
             { type: "url", useProxyProviders: false, content: "https://example.com/sub" },
+            { type: "url", useProxyProviders: true, content: 123 },
             { type: "url", useProxyProviders: true, content: "" },
+            { type: "url", useProxyProviders: true, content: ":::not-a-url:::" },
             { type: "url", useProxyProviders: true, content: "ftp://example.com/sub" },
           ],
         },

@@ -267,6 +267,51 @@ describe("validateSubBoostTemplateConfig", () => {
     );
   });
 
+  it("preserves trimmed customProxyGroups.sourceId and rejects non-string sourceId", () => {
+    const valid = validateSubBoostTemplateConfig(
+      validConfig({
+        customProxyGroups: [
+          {
+            id: "source-group:src-1",
+            sourceId: " src-1 ",
+            name: "📦 机场A",
+            emoji: "📦",
+            memberSource: "filtered-nodes",
+            includeInGroupMembers: true,
+            groupType: "select",
+          },
+          {
+            id: "custom-blank-source",
+            sourceId: "   ",
+            name: "Custom",
+            emoji: "",
+            groupType: "select",
+          },
+        ],
+      })
+    );
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.config.customProxyGroups[0].sourceId).toBe("src-1");
+      expect(valid.config.customProxyGroups[1]).not.toHaveProperty("sourceId");
+    }
+
+    expectInvalid(
+      {
+        customProxyGroups: [
+          {
+            id: "bad-source",
+            sourceId: 123 as never,
+            name: "Bad",
+            emoji: "",
+            groupType: "select",
+          },
+        ],
+      },
+      "customProxyGroups.sourceId 无效"
+    );
+  });
+
   it("rejects template configs that hide every enabled module", () => {
     const enabledProxyGroups = getModulesForTemplate("minimal");
     const result = validateSubBoostTemplateConfig(

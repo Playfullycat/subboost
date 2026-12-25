@@ -304,6 +304,7 @@ export type BuiltinRuleEdits = Record<string, BuiltinRuleEdit>;
  */
 export interface CustomProxyGroup {
   id: string;
+  sourceId?: string;
   name: string;
   emoji: string;
   enabled?: boolean;

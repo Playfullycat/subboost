@@ -1,5 +1,9 @@
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParsedNode } from "@subboost/core/types/node";
+import { useUIStore } from "@subboost/ui/store/ui-store";
+import { UnsavedPrompt, getDraftSignature } from "./unsaved-prompt";
 import { useEditingSubscriptionLoader } from "./use-editing-subscription-loader";
 
 const mocks = vi.hoisted(() => {
@@ -687,5 +691,312 @@ describe("useEditingSubscriptionLoader", () => {
     expect(options.setStoreSources).not.toHaveBeenCalled();
     expect(mocks.bag.stateSetters[0]).toHaveBeenCalledWith(true);
     if (change === "cleanup") expect(mocks.bag.stateSetters[0]).not.toHaveBeenCalledWith(false);
+  });
+
+  it("restores remark, standaloneGroup, and customProxyGroups sourceId and tracks dirty changes against the loaded snapshot", async () => {
+    const listeners = new Map<string, EventListener>();
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { href: "" },
+        addEventListener: vi.fn((type: string, listener: EventListener) => listeners.set(type, listener)),
+        removeEventListener: vi.fn((type: string) => listeners.delete(type)),
+      },
+    });
+    vi.stubGlobal("navigator", { webdriver: false });
+    useUIStore.setState({ savedDraftSignature: null, unappliedInputCount: 0 });
+
+    resetStoreState();
+    const options = makeOptions({
+      setStoreSources: vi.fn((sources) => {
+        mocks.bag.storeState = { ...mocks.bag.storeState, sources };
+      }),
+      loadSubscription: vi.fn(async () =>
+        response(200, {
+          subscription: {
+            id: "sub-standalone",
+            token: "token-standalone",
+            name: "Standalone Saved",
+            urls: ["https://one.example/sub"],
+            nodes: [node("NodeOne", { _sourceIds: ["source-1"] })],
+            config: {
+              sources: [
+                {
+                  id: "source-1",
+                  type: "url",
+                  content: "https://one.example/sub",
+                  remark: "  主力机场  ",
+                  standaloneGroup: true,
+                },
+                {
+                  id: "source-2",
+                  type: "yaml",
+                  content: "proxies: []",
+                  remark: "   ",
+                  standaloneGroup: false,
+                },
+                {
+                  id: "source-3",
+                  type: "nodes",
+                  content: "ss://node",
+                },
+              ],
+              customProxyGroups: [
+                {
+                  id: "source-group:source-1",
+                  sourceId: "source-1",
+                  name: "📦 主力机场",
+                  emoji: "📦",
+                  memberSource: "filtered-nodes",
+                  includeInGroupMembers: true,
+                  groupType: "select",
+                  advanced: { sourceIds: ["source-1"] },
+                },
+              ],
+            },
+          },
+        })
+      ),
+    });
+
+    useEditingSubscriptionLoader(options);
+    await flushAsync();
+
+    const restoredSources = options.setStoreSources.mock.calls[0][0];
+    expect(restoredSources[0]).toMatchObject({
+      id: "source-1",
+      remark: "主力机场",
+      standaloneGroup: true,
+    });
+    expect(restoredSources[1]).not.toHaveProperty("remark");
+    expect(restoredSources[1]).not.toHaveProperty("standaloneGroup");
+    expect(restoredSources[2]).not.toHaveProperty("remark");
+    expect(restoredSources[2]).not.toHaveProperty("standaloneGroup");
+    expect(mocks.bag.storeState.customProxyGroups).toEqual([
+      {
+        id: "source-group:source-1",
+        sourceId: "source-1",
+        name: "📦 主力机场",
+        emoji: "📦",
+        memberSource: "filtered-nodes",
+        includeInGroupMembers: true,
+        groupType: "select",
+        advanced: { sourceIds: ["source-1"] },
+      },
+    ]);
+
+    renderToStaticMarkup(React.createElement(UnsavedPrompt));
+    const triggerBeforeUnload = () => {
+      const event = { preventDefault: vi.fn(), returnValue: "" } as any;
+      listeners.get("beforeunload")?.(event);
+      return event;
+    };
+
+    expect(useUIStore.getState().savedDraftSignature).toBe(getDraftSignature(mocks.bag.storeState));
+    expect(triggerBeforeUnload().preventDefault).not.toHaveBeenCalled();
+
+    const baseSources = mocks.bag.storeState.sources;
+    mocks.bag.storeState = {
+      ...mocks.bag.storeState,
+      sources: baseSources.map((s: any) => (s.id === "source-1" ? { ...s, remark: "新备注" } : s)),
+    };
+    expect(triggerBeforeUnload().preventDefault).toHaveBeenCalled();
+
+    mocks.bag.storeState = { ...mocks.bag.storeState, sources: baseSources };
+    expect(triggerBeforeUnload().preventDefault).not.toHaveBeenCalled();
+
+    mocks.bag.storeState = {
+      ...mocks.bag.storeState,
+      sources: baseSources.map((s: any) => {
+        if (s.id !== "source-1") return s;
+        const { standaloneGroup: _removed, ...rest } = s;
+        return rest;
+      }),
+    };
+    expect(triggerBeforeUnload().preventDefault).toHaveBeenCalled();
+
+    mocks.bag.storeState = {
+      ...mocks.bag.storeState,
+      sources: baseSources.map((s: any) => (s.id === "source-2" ? { ...s, standaloneGroup: true } : s)),
+    };
+    expect(triggerBeforeUnload().preventDefault).toHaveBeenCalled();
+
+    mocks.bag.storeState = { ...mocks.bag.storeState, sources: baseSources };
+    expect(triggerBeforeUnload().preventDefault).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("normalizes keyless, duplicate, and partial legacy config fields cleanly", async () => {
+    const stableTypeOptions = makeOptions({
+      loadSubscription: vi.fn(async () =>
+        response(200, {
+          subscription: {
+            id: "sub-stable",
+            token: "token-stable",
+            urls: "not-an-array",
+            nodes: "not-an-array",
+            config: {
+              sources: [
+                null,
+                { type: "url", content: " raw-url ", userinfoUrl: " raw-info ", lastParsedContent: " raw-last " },
+                { type: "yaml", content: "proxies: []", lastParsedContent: "proxies: []" },
+              ],
+              deletedNodes: [
+                null,
+                { originName: "   " },
+                { originName: "OnlyOrigin" },
+              ],
+              deletedNodeNames: ["OnlyOrigin"],
+              hiddenProxyGroups: [123, "  ", "ai", "ai"],
+              proxyGroupOrder: [123, "module:ai"],
+              proxyGroupAdvanced: {
+                " auto ": { includeRegex: "HK" },
+                empty: {},
+              },
+              listenerPorts: {
+                "  ": 1000,
+              },
+              groupListeners: [
+                null,
+                { target: null, port: 7890 },
+                { target: { kind: "module", id: 123 }, port: 7890 },
+                { target: { kind: "module", id: "auto" }, port: 7895 },
+              ],
+            },
+          },
+        })
+      ),
+    });
+    useEditingSubscriptionLoader(stableTypeOptions);
+    await flushAsync();
+    expect(stableTypeOptions.setStoreSources).toHaveBeenCalledWith([
+      expect.objectContaining({
+        id: "1",
+        type: "url",
+        content: "raw-url",
+        userinfoUrl: "raw-info",
+        lastParsedContent: "raw-last",
+      }),
+      expect.objectContaining({
+        id: "2",
+        type: "yaml",
+        content: "proxies: []",
+        lastParsedContent: "proxies: []",
+      }),
+    ]);
+    expect(mocks.bag.storeState.proxyGroupAdvanced).toEqual({ auto: { includeRegex: "HK" } });
+    expect(mocks.bag.storeState.groupListeners).toEqual([
+      { id: "group_listener_4", target: { kind: "module", id: "auto" }, port: 7895 },
+    ]);
+
+    vi.clearAllMocks();
+    resetStoreState();
+    const numericCandidateOptions = makeOptions({
+      loadSubscription: vi.fn(async () =>
+        response(200, {
+          subscription: {
+            id: "sub-num",
+            token: "token-num",
+            nodes: [node("N10", { _sourceIds: ["10"] }), node("N2", { _sourceIds: ["2"] })],
+            config: {
+              sources: [
+                { type: "url", content: "https://two.example/sub" },
+                { type: "url", content: "https://ten.example/sub" },
+              ],
+            },
+          },
+        })
+      ),
+    });
+    useEditingSubscriptionLoader(numericCandidateOptions);
+    await flushAsync();
+    expect(numericCandidateOptions.setStoreSources).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "2" }),
+      expect.objectContaining({ id: "10" }),
+    ]);
+
+    vi.clearAllMocks();
+    resetStoreState();
+    const alphaAndDupOptions = makeOptions({
+      loadSubscription: vi.fn(async () =>
+        response(200, {
+          subscription: {
+            id: "sub-alpha",
+            token: "token-alpha",
+            nodes: [node("NB", { _sourceIds: ["src-b"] }), node("NA", { _sourceIds: ["src-a"] })],
+            config: {
+              sources: [
+                { type: "url", content: "https://a.example/sub" },
+                { type: "url", content: "https://b.example/sub" },
+              ],
+            },
+          },
+        })
+      ),
+    });
+    useEditingSubscriptionLoader(alphaAndDupOptions);
+    await flushAsync();
+    expect(alphaAndDupOptions.setStoreSources).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "src-a" }),
+      expect.objectContaining({ id: "src-b" }),
+    ]);
+
+    vi.clearAllMocks();
+    resetStoreState();
+    const dupIdOptions = makeOptions({
+      loadSubscription: vi.fn(async () =>
+        response(200, {
+          subscription: {
+            id: "sub-dup",
+            token: "token-dup",
+            subscriptionInfo: { upload: 512 },
+            nodes: [node("ND", { _sourceIds: ["dup"] })],
+            config: {
+              sources: [
+                { id: "dup", type: "url", content: "https://one.example/sub", subscriptionUserInfo: { upload: 256 } },
+                { id: "dup", type: "yaml", content: "proxies: []" },
+                { id: "dup", type: "nodes", content: "ss://node" },
+              ],
+            },
+          },
+        })
+      ),
+    });
+    useEditingSubscriptionLoader(dupIdOptions);
+    await flushAsync();
+    expect(dupIdOptions.setStoreSources).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "dup", subscriptionUserInfo: { upload: 256 } }),
+      expect.objectContaining({ id: "dup-2" }),
+      expect.objectContaining({ id: "dup-3" }),
+    ]);
+
+    vi.clearAllMocks();
+    resetStoreState();
+    const nonObjectCfgOptions = makeOptions({
+      loadSubscription: vi.fn(async () =>
+        response(200, {
+          subscription: {
+            id: "sub-raw-cfg",
+            token: "token-raw-cfg",
+            urls: ["raw-fallback-url"],
+            nodes: [node("RawNode")],
+            config: null,
+          },
+        })
+      ),
+    });
+    useEditingSubscriptionLoader(nonObjectCfgOptions);
+    await flushAsync();
+    expect(nonObjectCfgOptions.setStoreSources).toHaveBeenCalledWith([
+      expect.objectContaining({ id: "1", content: "raw-fallback-url" }),
+    ]);
+
+    vi.clearAllMocks();
+    const emptyErrorOptions = makeOptions({
+      loadSubscription: vi.fn(async () => response(500, {})),
+    });
+    useEditingSubscriptionLoader(emptyErrorOptions);
+    await flushAsync();
+    expect(mocks.toast).toHaveBeenCalledWith({ title: "加载订阅失败", variant: "destructive" });
   });
 });

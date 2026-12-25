@@ -88,6 +88,7 @@ describe("custom config-store actions", () => {
       builtinRuleEdits: {
         "module:ai:openai": { target: "Old Group" },
         "module:ai:anthropic": { target: { kind: "custom", id: "custom-group-1767225600000" }, enabled: false },
+        "module:google:google": { enabled: false },
       },
     });
 
@@ -118,6 +119,7 @@ describe("custom config-store actions", () => {
     expect(getState().customRules).toEqual([expect.objectContaining({ id: "r2", target: "DIRECT" })]);
     expect(getState().builtinRuleEdits["module:ai:openai"]).toBeUndefined();
     expect(getState().builtinRuleEdits["module:ai:anthropic"]).toEqual({ enabled: false });
+    expect(getState().builtinRuleEdits["module:google:google"]).toEqual({ enabled: false });
   });
 
   it("removes the group listener binding when deleting a custom proxy group", () => {
@@ -238,5 +240,102 @@ describe("custom config-store actions", () => {
     expect(getState().ruleOrder).toEqual(["custom-rule:disabled-target", "custom-rule:active-target"]);
     actions.updateCustomProxyGroup("custom-1", { enabled: true });
     expect(getState().ruleOrder).toEqual(["custom-rule:disabled-target", "custom-rule:active-target"]);
+  });
+
+  it("unchecks standaloneGroup on the bound source when removing a source-bound proxy group", () => {
+    const { actions, getState } = createHarness({
+      sources: [
+        { id: "s1", type: "url", content: "https://one.example/sub", remark: "主力", standaloneGroup: true },
+        { id: "s2", type: "yaml", content: "proxies: []", standaloneGroup: false },
+        { id: "s3", type: "nodes", content: "", standaloneGroup: true },
+      ],
+      customProxyGroups: [
+        { id: "source-group:s1", sourceId: "s1", name: "📦 主力", emoji: "📦", groupType: "select" },
+      ],
+    });
+
+    actions.removeCustomProxyGroup("source-group:s1");
+
+    expect(getState().customProxyGroups).toEqual([]);
+    expect(getState().sources).toEqual([
+      expect.objectContaining({ id: "s1", remark: "主力", standaloneGroup: false }),
+      expect.objectContaining({ id: "s2", standaloneGroup: false }),
+      expect.objectContaining({ id: "s3", standaloneGroup: true }),
+    ]);
+  });
+
+  it("syncs source remark when renaming a source-bound proxy group and strips leading emoji", () => {
+    const { actions, getState } = createHarness({
+      sources: [
+        { id: "s1", type: "url", content: "https://one.example/sub", remark: "旧名", standaloneGroup: true },
+        { id: "s2", type: "yaml", content: "proxies: []", remark: "保持不变", standaloneGroup: true },
+      ],
+      customProxyGroups: [
+        { id: "source-group:s1", sourceId: "s1", name: "📦 旧名", emoji: "📦", groupType: "select" },
+        { id: "source-group:s2", name: "📦 保持不变", emoji: "📦", groupType: "select" },
+      ],
+    });
+
+    actions.updateCustomProxyGroup("source-group:s1", { name: "📦 新机场" });
+    expect(getState().sources[0].remark).toBe("新机场");
+    expect(getState().sources[1].remark).toBe("保持不变");
+
+    actions.updateCustomProxyGroup("source-group:s1", { emoji: "🚀", name: "🚀 高速专线" });
+    expect(getState().sources[0].remark).toBe("高速专线");
+
+    actions.updateCustomProxyGroup("source-group:s1", { name: "无图标备注" });
+    expect(getState().sources[0].remark).toBe("无图标备注");
+
+    actions.updateCustomProxyGroup("source-group:s1", { name: "🚀   " });
+    expect(getState().sources[0].remark).toBeUndefined();
+  });
+
+  it("handles rule-order resets, preserved inactive group rules, missing group removals, and untouched builtin edits", () => {
+    const { actions, getState } = createHarness({
+      customProxyGroups: [
+        { id: "g-disabled", name: "Disabled", emoji: "", enabled: false, groupType: "select" },
+        { id: "g-active", name: "Active", emoji: "", groupType: "select" },
+      ],
+      customRules: [
+        rule({ id: "r-disabled", value: "off.example", target: { kind: "custom", id: "g-disabled" } }),
+        rule({ id: "r-one", value: "one.example", target: "DIRECT" }),
+        rule({ id: "r-two", value: "two.example", target: "DIRECT" }),
+      ],
+      builtinRuleEdits: {
+        "module:ai:openai": { enabled: false },
+      },
+      ruleOrder: [
+        "custom-rule:r-disabled",
+        "custom-rule:r-one",
+        "custom-rule:r-two",
+        "module:ai:openai",
+      ],
+    });
+
+    actions.updateCustomRule("r-two", { value: "two-updated.example" });
+    expect(getState().customRules[1].value).toBe("one.example");
+    expect(getState().customRules[2].value).toBe("two-updated.example");
+
+    actions.setRuleOrder(["custom-rule:r-two", "custom-rule:r-one"], false);
+    expect(getState().ruleOrder.slice(0, 3)).toEqual([
+      "custom-rule:r-disabled",
+      "custom-rule:r-two",
+      "custom-rule:r-one",
+    ]);
+
+    actions.setRuleOrder(["custom-rule:r-one", "custom-rule:r-two"]);
+    expect(getState().ruleOrder).toContain("custom-rule:r-disabled");
+
+    actions.setRuleOrder([]);
+    expect(getState().ruleOrder).toEqual([]);
+
+    const beforeMissing = getState();
+    actions.removeCustomProxyGroup("does-not-exist");
+    expect(getState()).toBe(beforeMissing);
+
+    actions.updateCustomProxyGroup("g-active", { name: "Active Renamed" });
+    expect(getState().builtinRuleEdits).toEqual({
+      "module:ai:openai": { enabled: false },
+    });
   });
 });

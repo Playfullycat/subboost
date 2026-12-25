@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { COLLECTION_STYLE, type MappingNode } from "js-yaml";
 import { MAX_SUBSCRIPTION_CONTENT_LENGTH, MAX_SUBSCRIPTION_LINES, MAX_YAML_EXPANDED_NODES } from "../parser/limits";
-import { appendYamlSourceNode, readYamlSource, replaceYamlSourceNode, type YamlSourceDocument } from "./yaml-source-nodes";
+import {
+  appendYamlSourceNode,
+  presentYamlProxyNode,
+  readYamlSource,
+  removeYamlSourceNode,
+  replaceYamlSourceNode,
+  type YamlSourceDocument,
+} from "./yaml-source-nodes";
 
 const str = (value: string) => ({ kind: "scalar" as const, tag: "tag:yaml.org,2002:str", tagged: false, style: 1 as const, value });
 
@@ -40,6 +47,7 @@ describe("YAML source nodes", () => {
     expect(read("- name: a\n  type: Tailscale\n").entries[0]).toMatchObject({ name: "a", type: "tailscale" });
     expect(read("name: solo\ntype: direct\n").entries).toHaveLength(1);
     expect(read("- {name: 1, type: direct}\n").entries[0].name).toBe("");
+    expect(read("- 123\n").entries[0]).toMatchObject({ name: "", type: "" });
     expect(read("rules: []\n").entries).toEqual([]);
     expect(read("").entries).toEqual([]);
   });
@@ -47,7 +55,10 @@ describe("YAML source nodes", () => {
   it.each([
     ["malformed YAML", "proxies: [{name: a}\n"],
     ["multiple documents", "proxies: []\n---\nproxies: []\n"],
+    ["explicit document start", "---\nproxies:\n  - name: a\n    type: direct\n"],
     ["anchors and aliases", "x: &a v\nproxies:\n  - {name: ts, type: direct, hostname: *a}\n"],
+    ["bare alias", "proxies:\n  - {name: ts, type: direct, hostname: *missing}\n"],
+    ["leading BOM before list dash", "\uFEFF- name: a\n  type: direct\n"],
     ["explicit tags", "proxies:\n  - {name: !!str ts, type: direct}\n"],
     ["a root scalar", "'text'\n"],
     ["proxies that are not a list", "proxies: {a: 1}\n"],
@@ -125,5 +136,90 @@ describe("YAML source nodes", () => {
   it("refuses output that would change anything besides the target entry", () => {
     // A key that only reads as a list item at a deeper indent cannot be located safely.
     expect(readYamlSource("proxies:\n  -\n    # lead\n    name: a\n    type: direct\n")).toEqual({ ok: false, reason: expect.any(String) });
+
+    const doc = read("proxies:\n  - name: a\n    type: direct\n");
+    const brokenRangeDoc: YamlSourceDocument = {
+      ...doc,
+      layout: { kind: "list", inProxies: true, ranges: [{ start: 0, end: 4, indent: "  " }], insert: null },
+    };
+    expect(() => replaceYamlSourceNode(brokenRangeDoc, 0, proxy("b"))).toThrow(/无法在保留其余 YAML 的前提下写入/);
+
+    const noRangesDoc: YamlSourceDocument = {
+      ...doc,
+      layout: { kind: "list", inProxies: true, ranges: null, insert: null },
+    };
+    expect(() => replaceYamlSourceNode(noRangesDoc, 0, proxy("b"))).toThrow(/找不到/);
+
+    const configLayoutDoc: YamlSourceDocument = { ...doc, layout: { kind: "config" } };
+    expect(() => replaceYamlSourceNode(configLayoutDoc, 0, proxy("b"))).toThrow(/无法无损改写/);
+
+    const mismatchedOriginal: YamlSourceDocument = {
+      ...doc,
+      entries: [{ ...doc.entries[0], node: proxy("different") }],
+    };
+    expect(() => replaceYamlSourceNode(mismatchedOriginal, 0, proxy("b"))).toThrow(/无法无损改写/);
+  });
+
+  it("presents a proxy mapping node as a trimmed block sequence item", () => {
+    expect(presentYamlProxyNode(proxy("hk"))).toBe("- name: hk\n  type: direct");
+    expect(presentYamlProxyNode(proxy("hk", COLLECTION_STYLE.FLOW))).toBe("- {name: hk, type: direct}");
+  });
+
+  it("removes entries cleanly across single-node, proxies list, and root sequence layouts", () => {
+    expect(removeYamlSourceNode(read("name: solo\ntype: direct\n"), 0)).toBe("");
+
+    expect(removeYamlSourceNode(read(MIXED), 0)).toBe(
+      MIXED.replace(/ {2}- \{name: hk.*# flow\n/, ""),
+    );
+    expect(removeYamlSourceNode(read(MIXED), 1)).toBe(
+      MIXED.replace("  - name: ts   # mine\n    type: tailscale\n", ""),
+    );
+    expect(removeYamlSourceNode(read(MIXED), 2)).toBe(
+      MIXED.replace("  - name: jp\n    type: direct\n", ""),
+    );
+
+    const noTrailingNewline = "proxies:\n  - name: a\n    type: direct\n  - name: b\n    type: direct";
+    expect(removeYamlSourceNode(read(noTrailingNewline), 1)).toBe("proxies:\n  - name: a\n    type: direct\n");
+
+    const singleInProxies = "# header\nproxies:\n  - name: a\n    type: direct\nrules: [MATCH,DIRECT]\n";
+    const emptied = removeYamlSourceNode(read(singleInProxies), 0);
+    expect(emptied).toBe("# header\nproxies:\nrules: [MATCH,DIRECT]\n");
+    const reread = read(emptied);
+    expect(reread.entries).toEqual([]);
+    expect(appendYamlSourceNode(reread, proxy("b"))).toBe(
+      "# header\nproxies:\n  - name: b\n    type: direct\nrules: [MATCH,DIRECT]\n",
+    );
+
+    const crlfSingle = "proxies:\r\n  - name: a\r\n    type: direct\r\nrules: []\r\n";
+    expect(removeYamlSourceNode(read(crlfSingle), 0)).toBe("proxies:\r\nrules: []\r\n");
+
+    const rootList = "- name: a\n  type: direct\n- name: b\n  type: direct\n";
+    expect(removeYamlSourceNode(read(rootList), 0)).toBe("- name: b\n  type: direct\n");
+    expect(removeYamlSourceNode(read(rootList), 1)).toBe("- name: a\n  type: direct\n");
+    expect(removeYamlSourceNode(read("- name: only\n  type: direct\n"), 0)).toBe("");
+  });
+
+  it("blocks invalid or unsafe removals", () => {
+    expect(() => removeYamlSourceNode(read("proxies: [{name: a, type: direct}]\n"), 0)).toThrow(/行内列表/);
+    expect(() => removeYamlSourceNode(read("[{name: a, type: direct}]\n"), 0)).toThrow(/行内列表/);
+    const singleDoc = read("proxies:\n  - name: a\n    type: direct\n");
+    expect(() => removeYamlSourceNode(singleDoc, 3)).toThrow(/找不到要删除/);
+    expect(() => removeYamlSourceNode(singleDoc, -1)).toThrow(/找不到要删除/);
+
+    const nonListDoc: YamlSourceDocument = { ...singleDoc, layout: { kind: "config" } };
+    expect(() => removeYamlSourceNode(nonListDoc, 0)).toThrow(/找不到要删除/);
+
+    const brokenProxiesDoc: YamlSourceDocument = {
+      ...singleDoc,
+      layout: { kind: "list", inProxies: true, ranges: [{ start: 0, end: 0, indent: "  " }], insert: null },
+    };
+    expect(() => removeYamlSourceNode(brokenProxiesDoc, 0)).toThrow(/无法在保留其余 YAML 的前提下删除/);
+
+    const multiRoot = read("- name: a\n  type: direct\n- name: b\n  type: direct\n");
+    const brokenRootDoc: YamlSourceDocument = {
+      ...multiRoot,
+      layout: { kind: "list", inProxies: false, ranges: [{ start: 0, end: 0, indent: "" }, { start: 0, end: 0, indent: "" }], insert: null },
+    };
+    expect(() => removeYamlSourceNode(brokenRootDoc, 0)).toThrow(/无法在保留其余 YAML 的前提下删除/);
   });
 });

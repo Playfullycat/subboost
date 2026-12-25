@@ -8,6 +8,7 @@ import { Textarea } from "@subboost/ui/components/ui/textarea";
 import { cn } from "@subboost/ui/lib/utils";
 import { buildSourceDisplayLabel } from "@subboost/ui/product/converter/source-display-label";
 import { AddSourceMenu, SourceStatusPopover, SourceTypeChoices } from "@subboost/ui/product/converter/source-controls";
+import { SourceInlineRemark, SourceStandaloneGroupToggle } from "@subboost/ui/product/converter/source-inline-controls";
 import { useSubscriptionSourcesController } from "@subboost/ui/product/converter/use-subscription-sources-controller";
 import { sourceTypeInfo } from "../constants";
 import { SectionHeader } from "../section-header";
@@ -22,9 +23,11 @@ export function InputSection({
   onToggle: () => void;
 }) {
   const {
+    addDiySource,
     addSource,
     applyExpandedSourceContent,
     closeExpandedSourceEditor,
+    expandedSourceInitialPage,
     expandedSourceTailscaleStateDirs,
     error: globalError,
     expandedSource,
@@ -32,8 +35,8 @@ export function InputSection({
     handleImportSource,
     moveSource,
     nodesBySourceId,
+    openExpandedSourceEditor,
     removeSource,
-    setExpandedSourceId,
     setShowAddMenu,
     showAddMenu,
     sources,
@@ -63,7 +66,7 @@ export function InputSection({
         <div className="mt-2 space-y-2 pl-6">
           {sources.map((source, index) => {
             const typeInfo = sourceTypeInfo[source.type];
-            const sourceDisplayLabel = buildSourceDisplayLabel({
+            const fallbackSourceLabel = buildSourceDisplayLabel({
               typeLabel: typeInfo.label,
               tag: source.tag,
               order: index + 1,
@@ -72,22 +75,30 @@ export function InputSection({
             const sourceNodes = nodesBySourceId.get(source.id) ?? [];
             return (
               <div key={source.id} className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <SourceTypeChoices
                       value={source.type}
                       onChange={(type) => updateSourceType(source.id, type)}
                       compact
                     />
-                    <span className="text-xs text-fg-50">
-                      {sourceDisplayLabel}
-                    </span>
+                    <SourceInlineRemark
+                      value={source.remark}
+                      fallbackLabel={fallbackSourceLabel}
+                      onChange={(remark) => updateSourceMeta(source.id, { remark: remark || undefined })}
+                      compact
+                    />
+                    <SourceStandaloneGroupToggle
+                      checked={Boolean(source.standaloneGroup)}
+                      onCheckedChange={(checked) => updateSourceMeta(source.id, { standaloneGroup: checked || undefined })}
+                      compact
+                    />
                     <SourceStatusPopover source={source} nodes={sourceNodes} />
                     {(source.errorInfo || source.error) && (
                       <SubscriptionImportErrorBadge errorInfo={source.errorInfo} errorMessage={source.error} />
                     )}
                   </div>
-                  <div className="flex items-center gap-0.5">
+                  <div className="ml-auto flex shrink-0 items-center gap-0.5">
                     <div className="flex flex-col">
                       <IconButton
                         label="上移"
@@ -111,7 +122,7 @@ export function InputSection({
                     <IconButton
                       label="高级编辑"
                       variant="ghost"
-                      onClick={() => setExpandedSourceId(source.id)}
+                      onClick={() => openExpandedSourceEditor(source.id)}
                       className="h-6 w-6 rounded p-1 text-fg-30 hover:bg-ink/5 hover:text-fg-50"
                     >
                       <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -175,7 +186,7 @@ export function InputSection({
               <span className="break-all">{globalError}</span>
             </div>
           )}
-          <AddSourceMenu open={showAddMenu} onOpenChange={setShowAddMenu} onAdd={addSource} compact />
+          <AddSourceMenu open={showAddMenu} onOpenChange={setShowAddMenu} onAdd={addSource} onAddDiy={addDiySource} compact />
         </div>
       )}
 
@@ -187,6 +198,7 @@ export function InputSection({
         onUpdateMeta={updateSourceMeta}
         onApplyContent={applyExpandedSourceContent}
         tailscaleStateDirs={expandedSourceTailscaleStateDirs}
+        initialPage={expandedSourceInitialPage}
       />
     </div>
   );

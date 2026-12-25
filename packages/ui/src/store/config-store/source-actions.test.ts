@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SubscriptionImportError,
+  createSubscriptionImportErrorInfo,
+} from "@subboost/core/subscription/import-error";
 import { resolveNodeNameFilter } from "@subboost/core/subscription/node-name-filter";
 import type { ParsedNode } from "@subboost/core/types/node";
 import type { SubscriptionSource } from "./definitions";
@@ -22,10 +26,12 @@ type DeferredFetchResult = {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 describe("createSourceActions", () => {
@@ -73,18 +79,82 @@ describe("createSourceActions", () => {
     });
   });
 
-  it("updates source lists directly when no source ids are removed", () => {
+  it("updates source lists directly when no source ids are removed", async () => {
+    const { initialState } = await import("./definitions");
+    const { createSourceActions } = await import("./source-actions");
     const existing = source({ id: "s1", type: "yaml", content: "old" });
     const next = source({ id: "s1", type: "yaml", content: "new" });
-    const { actions, getState } = createHarness({
+    const set = vi.fn();
+    const setAndGenerateConfig = vi.fn();
+    const state = {
+      ...structuredClone(initialState),
       sources: [existing],
       nodes: [node("Existing")],
+    } as any;
+    const directActions = createSourceActions(set, () => state, setAndGenerateConfig);
+
+    directActions.setSources([next]);
+
+    expect(set).toHaveBeenCalledWith({ sources: [next] });
+    expect(setAndGenerateConfig).not.toHaveBeenCalled();
+  });
+
+  it("regenerates config and syncs source proxy groups when standaloneGroup or remark changes or a grouped source is deleted", () => {
+    const { actions, getState } = createHarness({
+      sources: [
+        source({ id: "s1", type: "url", content: "https://one.example/sub" }),
+        source({ id: "s2", type: "yaml", content: "proxies: []" }),
+      ],
+      nodes: [
+        node("Node S1", { _sourceIds: ["s1"], _originName: "Node S1" }),
+        node("Node S2", { _sourceIds: ["s2"], _originName: "Node S2" }),
+      ],
+      customRules: [
+        { id: "r-s1", type: "DOMAIN-SUFFIX", value: "s1.example", target: "📦 主力" },
+        { id: "r-s2", type: "DOMAIN-SUFFIX", value: "s2.example", target: "📦 备用" },
+      ],
+      dialerProxyGroups: [
+        {
+          id: "d1",
+          name: "Chain",
+          type: "select",
+          relayNodes: ["DIRECT", "📦 主力", "📦 备用", "Node S1", "Node S2"],
+          targetNodes: ["Node S1", "Node S2"],
+        },
+      ],
     });
 
-    actions.setSources([next]);
+    actions.setSources([
+      source({ id: "s1", type: "url", content: "https://one.example/sub", remark: "主力", standaloneGroup: true }),
+      source({ id: "s2", type: "yaml", content: "proxies: []", remark: "备用", standaloneGroup: true }),
+    ]);
 
-    expect(getState().sources).toEqual([next]);
-    expect(getState().nodes.map((item: ParsedNode) => item.name)).toEqual(["Existing"]);
+    expect(getState().customProxyGroups).toEqual([
+      expect.objectContaining({ id: "source-group:s1", sourceId: "s1", name: "📦 主力" }),
+      expect.objectContaining({ id: "source-group:s2", sourceId: "s2", name: "📦 备用" }),
+    ]);
+
+    actions.setSources([
+      source({ id: "s1", type: "url", content: "https://one.example/sub", remark: "主力专线", standaloneGroup: true }),
+      source({ id: "s2", type: "yaml", content: "proxies: []", remark: "备用", standaloneGroup: true }),
+    ]);
+    expect(getState().customProxyGroups[0].name).toBe("📦 主力专线");
+    expect(getState().customRules[0].target).toBe("📦 主力专线");
+    expect(getState().dialerProxyGroups[0].relayNodes).toContain("📦 主力专线");
+
+    actions.setSources([
+      source({ id: "s2", type: "yaml", content: "proxies: []", remark: "备用", standaloneGroup: true }),
+    ]);
+    expect(getState().customProxyGroups).toEqual([
+      expect.objectContaining({ id: "source-group:s2", sourceId: "s2", name: "📦 备用" }),
+    ]);
+    expect(getState().customRules).toEqual([
+      expect.objectContaining({ id: "r-s2", target: "📦 备用" }),
+    ]);
+    expect(getState().dialerProxyGroups[0]).toMatchObject({
+      relayNodes: ["DIRECT", "📦 备用", "Node S2"],
+      targetNodes: ["Node S2"],
+    });
   });
 
   it("parses pasted content, deduplicates existing nodes, and respects deleted origins", () => {
@@ -670,6 +740,181 @@ describe("createSourceActions", () => {
 
     expect(getState().nodes.map((item: ParsedNode) => item.name)).toEqual(["New"]);
     expect(getState().sources[0]).toMatchObject({ parsed: true, parsing: false, nodeCount: 1 });
+  });
+
+  it("handles structured SubscriptionImportError, stale rejection, and parsing flags across sources", async () => {
+    mocks.parseSubscription.mockReturnValueOnce(parseResult([node("Pasted")]));
+    const pastedHarness = createHarness({
+      sources: [
+        source({ id: "s1", parsing: true }),
+        source({ id: "s2", parsing: false }),
+      ],
+      nodes: [node("Existing", { _originName: "Existing" })],
+    });
+    pastedHarness.actions.parseContent("ss://one");
+    expect(pastedHarness.getState().sources.map((s: SubscriptionSource) => s.parsing)).toEqual([false, false]);
+
+    const structuredErr = new SubscriptionImportError(
+      createSubscriptionImportErrorInfo({
+        category: "network",
+        message: "proxy-providers upstream failed",
+        detail: "detail",
+      })
+    );
+    mocks.fetchUrlContentInBrowser.mockRejectedValueOnce(structuredErr);
+    const errHarness = createHarness({
+      sources: [source({ id: "s1", type: "url", content: "https://example.com/sub" })],
+    });
+    await errHarness.actions.parseSingleSource("s1");
+    expect(errHarness.getState().sources[0].error).toBe("proxy-providers upstream failed");
+
+    const staleFailure = deferred<DeferredFetchResult>();
+    mocks.fetchUrlContentInBrowser.mockReturnValueOnce(staleFailure.promise);
+    const staleHarness = createHarness({
+      sources: [
+        source({ id: "s1", type: "url", content: "https://example.com/old" }),
+        source({ id: "s2", type: "yaml", content: "proxies: []" }),
+      ],
+    });
+    const stalePromise = staleHarness.actions.parseSingleSource("s1");
+    staleHarness.actions.setSources([
+      source({ id: "s1", type: "url", content: "https://example.com/new" }),
+      source({ id: "s2", type: "yaml", content: "proxies: []" }),
+    ]);
+    staleFailure.reject?.(new Error("aborted"));
+    await stalePromise;
+    expect(staleHarness.getState().sources[0].parsing).toBe(false);
+
+    const providerHarness = createHarness({
+      draftRevision: undefined,
+      sources: [
+        source({
+          id: "s1",
+          type: "url",
+          content: "https://example.com/provider.yaml",
+          useProxyProviders: true,
+        }),
+        source({ id: "s2", type: "yaml", content: "proxies: []" }),
+      ],
+      nodes: [node("Keep")],
+      listenerPorts: { Gone: 41000, Keep: "bad" as never },
+    });
+    await providerHarness.actions.parseSingleSource("s1");
+    expect(providerHarness.getState().listenerPorts).toEqual({});
+
+    mocks.fetchUrlContentInBrowser
+      .mockResolvedValueOnce({
+        content: "ss://remote",
+        headers: { "subscription-userinfo": "total=4096" },
+        parseResult: parseResult([node("Remote")]),
+      })
+      .mockResolvedValueOnce({
+        content: "ss://remote2",
+        headers: { "subscription-userinfo": "invalid=foo" },
+        parseResult: parseResult([node("Remote2")]),
+      });
+    const totalOnlyHarness = createHarness({
+      sources: [source({ id: "s1", type: "url", content: "https://example.com/sub" })],
+    });
+    await totalOnlyHarness.actions.parseSingleSource("s1");
+    expect(totalOnlyHarness.getState().sources[0].subscriptionUserInfo).toEqual({ total: 4096 });
+    await totalOnlyHarness.actions.parseSingleSource("s1");
+    expect(totalOnlyHarness.getState().sources[0].subscriptionUserInfo).toBeUndefined();
+
+    const batch1 = deferred<DeferredFetchResult>();
+    const batch2 = deferred<DeferredFetchResult>();
+    mocks.fetchUrlContentInBrowser.mockReturnValueOnce(batch1.promise).mockReturnValueOnce(batch2.promise);
+    const multiSources = [
+      source({ id: "u1", type: "url", content: "https://example.com/1", parsing: true }),
+    ];
+    const multiHarness = createHarness({
+      sources: multiSources,
+      deletedNodes: [
+        { originName: "", node: { name: "   ", _originName: "" } as never },
+        { originName: "", node: { name: "GoneFallback" } as never },
+      ],
+      listenerPorts: { Kept: "bad" as never },
+    });
+    const run1 = multiHarness.actions.parseMultipleSources(multiSources);
+    const run2 = multiHarness.actions.parseMultipleSources(multiSources);
+    batch2.resolve({
+      content: "ss://two",
+      headers: { "subscription-userinfo": "upload=512" },
+      parseResult: parseResult([node("Kept", { _originName: "Kept" }), node("   ")], [""]),
+    });
+    await run2;
+    batch1.resolve({
+      content: "ss://one",
+      headers: {},
+      parseResult: parseResult([node("Stale")]),
+    });
+    await run1;
+    expect(multiHarness.getState().nodes.map((n: ParsedNode) => n.name)).toContain("Kept");
+    expect(multiHarness.getState().listenerPorts).toEqual({});
+
+    mocks.fetchUrlContentInBrowser
+      .mockRejectedValueOnce(new Error("无效的 url"))
+      .mockResolvedValueOnce({ content: "bad", headers: {} });
+    mocks.parseSubscription.mockImplementationOnce(() => {
+      throw new Error("url parse exploded");
+    });
+    const multiErrSources = [
+      source({ id: "p1", type: "url", content: "https://example.com/p.yaml", useProxyProviders: true, tag: "T", nameTemplate: "{tag}-{name}" }),
+      source({ id: "u-bad", type: "url", content: "https://example.com/bad" }),
+      source({ id: "u-explode", type: "url", content: "https://example.com/explode" }),
+    ];
+    const multiErrHarness = createHarness({ sources: multiErrSources });
+    await multiErrHarness.actions.parseMultipleSources(multiErrSources);
+    expect(multiErrHarness.getState().sources[0]).toMatchObject({
+      parsed: true,
+      lastParsedTag: "T",
+      lastParsedNameTemplate: "{tag}-{name}",
+    });
+    expect(multiErrHarness.getState().sources[2].error).toBe("url parse exploded");
+
+    let revision = 0;
+    const { initialState } = await import("./definitions");
+    const { createSourceActions } = await import("./source-actions");
+    const staleProviderState: any = {
+      ...structuredClone(initialState),
+      get draftRevision() {
+        revision += 1;
+        return revision;
+      },
+      sources: [
+        source({
+          id: "s1",
+          type: "url",
+          content: "https://example.com/provider.yaml",
+          useProxyProviders: true,
+        }),
+      ],
+    };
+    const setSpy = vi.fn((updater: any) => {
+      const patch = typeof updater === "function" ? updater(staleProviderState) : updater;
+      Object.assign(staleProviderState, patch);
+    });
+    const genSpy = vi.fn();
+    const staleProviderActions = createSourceActions(setSpy, () => staleProviderState, genSpy);
+    await staleProviderActions.parseSingleSource("s1");
+    expect(genSpy).not.toHaveBeenCalled();
+
+    let contentReads = 0;
+    const throwingProviderSource = {
+      id: "p-non-err",
+      type: "url" as const,
+      useProxyProviders: true,
+      get content() {
+        contentReads += 1;
+        if (contentReads === 3) {
+          throw "non-error-url-failure";
+        }
+        return "https://example.com/provider.yaml";
+      },
+    } as SubscriptionSource;
+    const nonErrProviderHarness = createHarness({ sources: [throwingProviderSource] });
+    await nonErrProviderHarness.actions.parseMultipleSources([throwingProviderSource]);
+    expect(nonErrProviderHarness.getState().sources[0].error).toBe("未知错误");
   });
 
 });

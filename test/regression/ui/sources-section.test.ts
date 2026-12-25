@@ -389,7 +389,12 @@ describe("public SourcesSection branch coverage", () => {
       ])
     );
 
-    mocks.switches[0]?.onCheckedChange(false);
+    mocks.switches[0]?.onCheckedChange(true);
+    expect(mocks.setSources).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "url-1", standaloneGroup: true })])
+    );
+
+    mocks.switches[1]?.onCheckedChange(false);
     expect(mocks.setSources).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ id: "url-1", useProxyProviders: false })])
     );

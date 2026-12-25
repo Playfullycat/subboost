@@ -31,6 +31,9 @@ vi.mock("react", async (importOriginal) => {
       if (type === "button") {
         mocks.captures.rawButtons ||= [];
         mocks.captures.rawButtons.push(props || {});
+      } else if (type === "input") {
+        mocks.captures.rawInputs ||= [];
+        mocks.captures.rawInputs.push(props || {});
       }
       return actual.createElement(type, props, ...children);
     },
@@ -55,6 +58,9 @@ vi.mock("react/jsx-runtime", async (importOriginal) => {
     if (type === "button") {
       mocks.captures.rawButtons ||= [];
       mocks.captures.rawButtons.push(props || {});
+    } else if (type === "input") {
+      mocks.captures.rawInputs ||= [];
+      mocks.captures.rawInputs.push(props || {});
     }
   };
   return {
@@ -91,6 +97,7 @@ vi.mock("lucide-react", () => ({
   Link2: () => null,
   Maximize2: () => null,
   Menu: () => null,
+  Pencil: () => null,
   Plus: () => null,
   Server: () => null,
   X: () => null,
@@ -245,6 +252,7 @@ function renderSection(overrides: Record<number, unknown> = {}) {
   mocks.captures.addSourceMenus = [];
   mocks.captures.sourceTypeChoices = [];
   mocks.captures.rawButtons = [];
+  mocks.captures.rawInputs = [];
   try {
     const html = renderToStaticMarkup(React.createElement(SourcesSection));
     return { html, setters: stateMock.setters };
@@ -283,11 +291,13 @@ describe("quick mode SourcesSection", () => {
   });
 
   it("renders source status, errors, add controls, and the expanded editor", () => {
-    renderSection({ 0: true, 1: "s1" });
+    renderSection({ 0: true, 1: "s1", 3: "diy" });
 
     expect(mocks.captures.errorBadge).toEqual(expect.objectContaining({ errorMessage: "parse failed" }));
-    expect(mocks.captures.editor).toEqual(expect.objectContaining({ source: urlSource }));
-    expect(mocks.captures.addSourceMenus[0]).toEqual(expect.objectContaining({ open: true }));
+    expect(mocks.captures.editor).toEqual(expect.objectContaining({ source: urlSource, initialPage: "diy" }));
+    expect(mocks.captures.addSourceMenus[0]).toEqual(
+      expect.objectContaining({ open: true, onAddDiy: expect.any(Function) })
+    );
     expect(mocks.captures.sourceTypeChoices).toHaveLength(2);
   });
 
@@ -315,6 +325,51 @@ describe("quick mode SourcesSection", () => {
 
     mocks.captures.editor.onUpdateMeta("s1", { userinfoUserAgent: "clash.meta/v1.19.16" });
     expect(mocks.markSourceAsPendingImport).toHaveBeenCalledWith(expect.objectContaining({ userinfoUserAgent: "clash.meta/v1.19.16" }));
+  });
+
+  it("edits inline remark and toggles standalone group in quick mode without re-import", () => {
+    const { html } = renderSection();
+    expect(html).toContain("URL 1/2 HK");
+    expect(html).toContain("独立成组");
+
+    const toggleOffToOn = mocks.captures.rawButtons.find((props: any) => props.role === "checkbox");
+    toggleOffToOn.onClick();
+    expect(mocks.store.setSources).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "s1", standaloneGroup: true })])
+    );
+    expect(mocks.markSourceAsPendingImport).not.toHaveBeenCalled();
+
+    mocks.store.setSources.mockClear();
+    mocks.store.sources = [{ ...urlSource, remark: "家宽专线", standaloneGroup: true }, textSource];
+    const toggledRender = renderSection();
+    expect(toggledRender.html).toContain("家宽专线");
+    const toggleOnToOff = mocks.captures.rawButtons.find((props: any) => props.role === "checkbox");
+    expect(toggleOnToOff["aria-checked"]).toBe(true);
+    toggleOnToOff.onClick();
+    expect(mocks.store.setSources).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "s1", standaloneGroup: undefined })])
+    );
+    expect(mocks.markSourceAsPendingImport).not.toHaveBeenCalled();
+
+    mocks.store.setSources.mockClear();
+    mocks.store.sources = [urlSource, textSource];
+    renderSection({ 4: true, 5: "  主力订阅  " });
+    const remarkInput = mocks.captures.rawInputs.find((props: any) => props["aria-label"] === "导入源备注");
+    remarkInput.onBlur();
+    expect(mocks.store.setSources).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "s1", remark: "主力订阅" })])
+    );
+    expect(mocks.markSourceAsPendingImport).not.toHaveBeenCalled();
+
+    mocks.store.setSources.mockClear();
+    mocks.store.sources = [{ ...urlSource, remark: "主力订阅" }, textSource];
+    renderSection({ 4: true, 5: "   " });
+    const clearRemarkInput = mocks.captures.rawInputs.find((props: any) => props["aria-label"] === "导入源备注");
+    clearRemarkInput.onBlur();
+    expect(mocks.store.setSources).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "s1", remark: undefined })])
+    );
+    expect(mocks.markSourceAsPendingImport).not.toHaveBeenCalled();
   });
 
   it("closes the expanded editor and triggers re-import only when metadata changed", () => {
@@ -422,10 +477,35 @@ describe("quick mode SourcesSection", () => {
       sourceCount: 3,
     });
 
+    renderSection({ 0: true });
+    mocks.captures.addSourceMenus[0].onAddDiy();
+    expect(mocks.store.setSources).toHaveBeenCalledWith([
+      urlSource,
+      textSource,
+      { id: "1700000000000", type: "yaml", content: "", nameTemplate: "[{tag}] {name}" },
+    ]);
+    expect(stateMock.setters[3]).toHaveBeenCalledWith("diy");
+    expect(stateMock.setters[1]).toHaveBeenCalledWith("1700000000000");
+
+    renderSection();
+    mocks.captures.iconButtons.find((props: any) => props.label === "高级编辑").onClick();
+    expect(stateMock.setters[3]).toHaveBeenCalledWith("yaml");
+    expect(stateMock.setters[1]).toHaveBeenCalledWith("s1");
+
     renderSection();
     mocks.captures.iconButtons.find((props: any) => props.label === "下移" && !props.disabled).onClick();
     expect(mocks.moveSubscriptionSource).toHaveBeenCalledWith(mocks.store.sources, "s1", "down");
     expect(mocks.store.setSources).toHaveBeenCalledWith([...mocks.store.sources].reverse());
+
+    renderSection();
+    mocks.captures.iconButtons.find((props: any) => props.label === "上移" && !props.disabled).onClick();
+    expect(mocks.moveSubscriptionSource).toHaveBeenCalledWith(mocks.store.sources, "s2", "up");
+
+    renderSection();
+    mocks.captures.textareas[0].onChange({ target: { value: "trojan://updated" } });
+    expect(mocks.markSourceAsPendingImport).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "s2", content: "trojan://updated" })
+    );
 
     renderSection();
     mocks.captures.iconButtons.find((props: any) => props.label === "删除导入源").onClick();

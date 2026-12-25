@@ -12,6 +12,7 @@ import { markSourceAsPendingImport } from "@subboost/ui/product/subscription/sou
 import { moveSubscriptionSource } from "@subboost/ui/product/subscription/source-order";
 
 export type SubscriptionSourcesMode = "quick" | "advanced";
+export type SourceEditorPage = "yaml" | "tailscale" | "diy";
 
 type ExpandedSourceSnapshot = {
   id: string;
@@ -61,6 +62,14 @@ function sourceMetaNeedsReimport(patch: Partial<SubscriptionSource>): boolean {
   );
 }
 
+function createNextSourceId(sources: readonly SubscriptionSource[]): string {
+  let candidate = Date.now();
+  while (sources.some((source) => source.id === String(candidate))) {
+    candidate += 1;
+  }
+  return String(candidate);
+}
+
 /** state-dir values of known Tailscale nodes, excluding those owned by one source. */
 function collectTailscaleStateDirs(nodes: ParsedNode[], excludeSourceId?: string): unknown[] {
   return nodes
@@ -80,6 +89,7 @@ export function useSubscriptionSourcesController({ mode }: Options) {
     [expandedSourceId, sources]
   );
   const [expandedSourceSnapshot, setExpandedSourceSnapshot] = React.useState<ExpandedSourceSnapshot | null>(null);
+  const [expandedSourceInitialPage, setExpandedSourceInitialPage] = React.useState<SourceEditorPage>("yaml");
 
   React.useEffect(() => {
     if (!expandedSource) {
@@ -133,6 +143,11 @@ export function useSubscriptionSourcesController({ mode }: Options) {
     return grouped;
   }, [nodes]);
 
+  const openExpandedSourceEditor = React.useCallback((id: string, initialPage: SourceEditorPage = "yaml") => {
+    setExpandedSourceInitialPage(initialPage);
+    setExpandedSourceId(id);
+  }, []);
+
   const closeExpandedSourceEditor = React.useCallback(() => {
     if (
       expandedSource &&
@@ -143,6 +158,7 @@ export function useSubscriptionSourcesController({ mode }: Options) {
       void parseSingleSource(expandedSource.id);
     }
     setExpandedSourceId(null);
+    setExpandedSourceInitialPage("yaml");
   }, [expandedSource, expandedSourceSnapshot, parseSingleSource]);
 
   const ensureSourceQuota = React.useCallback(
@@ -158,14 +174,14 @@ export function useSubscriptionSourcesController({ mode }: Options) {
     [maxSourcesPerType, sources, user]
   );
 
-  const addSource = React.useCallback(
-    (type: SourceType = "url") => {
+  const appendSource = React.useCallback(
+    (type: SourceType): SubscriptionSource | null => {
       if (!ensureSourceQuota(type)) {
         setShowAddMenu(false);
-        return;
+        return null;
       }
       const newSource: SubscriptionSource = {
-        id: Date.now().toString(),
+        id: createNextSourceId(sources),
         type,
         content: "",
         nameTemplate: DEFAULT_NODE_NAME_TEMPLATE,
@@ -177,9 +193,23 @@ export function useSubscriptionSourcesController({ mode }: Options) {
         sourceCount: sources.length + 1,
       });
       setShowAddMenu(false);
+      return newSource;
     },
     [ensureSourceQuota, interactions, mode, setSources, sources]
   );
+
+  const addSource = React.useCallback(
+    (type: SourceType = "url") => {
+      appendSource(type);
+    },
+    [appendSource]
+  );
+
+  const addDiySource = React.useCallback(() => {
+    const newSource = appendSource("yaml");
+    if (!newSource) return;
+    openExpandedSourceEditor(newSource.id, "diy");
+  }, [appendSource, openExpandedSourceEditor]);
 
   /** Write form-applied content and close the editor, importing at most once. */
   const applyExpandedSourceContent = React.useCallback(
@@ -191,6 +221,7 @@ export function useSubscriptionSourcesController({ mode }: Options) {
       const sourceId = expandedSource.id;
       setSources(sources.map((source) => (source.id === sourceId ? markSourceAsPendingImport({ ...source, content }) : source)));
       setExpandedSourceId(null);
+      setExpandedSourceInitialPage("yaml");
       if (!expandedSource.parsing) void parseSingleSource(sourceId);
     },
     [closeExpandedSourceEditor, expandedSource, parseSingleSource, setSources, sources]
@@ -310,9 +341,11 @@ export function useSubscriptionSourcesController({ mode }: Options) {
   );
 
   return {
+    addDiySource,
     addSource,
     applyExpandedSourceContent,
     closeExpandedSourceEditor,
+    expandedSourceInitialPage,
     expandedSourceTailscaleStateDirs,
     error,
     expandedSource,
@@ -322,6 +355,7 @@ export function useSubscriptionSourcesController({ mode }: Options) {
     moveSource,
     nodeCount,
     nodesBySourceId,
+    openExpandedSourceEditor,
     removeSource,
     setExpandedSourceId,
     setShowAddMenu,

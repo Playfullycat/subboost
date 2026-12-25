@@ -189,6 +189,8 @@ export function useEditingSubscriptionLoader({
               if (typeof t !== "string" || !validTypes.has(t)) return null;
               if (typeof c !== "string" || !c.trim()) return null;
               const lastParsedContent = (item as any).lastParsedContent;
+              const rawRemark = (item as any).remark;
+              const rawStandaloneGroup = (item as any).standaloneGroup;
               const tag = (item as any).tag;
               const nameTemplate = (item as any).nameTemplate;
               const useProxyProviders = (item as any).useProxyProviders;
@@ -215,6 +217,8 @@ export function useEditingSubscriptionLoader({
                           : lastParsedContent.trim()
                       )
                     : undefined,
+                remark: typeof rawRemark === "string" && rawRemark.trim() ? rawRemark.trim() : undefined,
+                standaloneGroup: rawStandaloneGroup === true ? true : undefined,
                 tag: typeof tag === "string" && tag.trim() ? tag.trim() : undefined,
                 nameTemplate: typeof nameTemplate === "string" && nameTemplate.trim() ? nameTemplate.trim() : undefined,
                 subscriptionUserInfo: hasSubscriptionUserInfo(subscriptionUserInfo) ? subscriptionUserInfo : undefined,
@@ -236,6 +240,8 @@ export function useEditingSubscriptionLoader({
               type: "url" | "yaml" | "nodes";
               content: string;
               lastParsedContent?: string;
+              remark?: string;
+              standaloneGroup?: boolean;
               tag?: string;
               nameTemplate?: string;
               subscriptionUserInfo?: SubscriptionUserInfo;
@@ -302,6 +308,8 @@ export function useEditingSubscriptionLoader({
               type: s.type,
               content: s.type === "url" ? (tryNormalizeSubscriptionUrlInput(s.content) ?? s.content.trim()) : s.content,
               ...(lastParsedContent ? { lastParsedContent } : {}),
+              ...(typeof s.remark === "string" && s.remark.trim() ? { remark: s.remark.trim() } : {}),
+              ...(s.standaloneGroup === true ? { standaloneGroup: true } : {}),
               ...(typeof s.tag === "string" && s.tag.trim() ? { tag: s.tag.trim() } : {}),
               ...(typeof s.nameTemplate === "string" && s.nameTemplate.trim() ? { nameTemplate: s.nameTemplate.trim() } : {}),
               ...(hasSubscriptionUserInfo(s.subscriptionUserInfo) ? { subscriptionUserInfo: s.subscriptionUserInfo } : {}),

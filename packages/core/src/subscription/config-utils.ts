@@ -200,6 +200,7 @@ function normalizeCustomProxyGroups(value: unknown): CustomProxyGroup[] {
   for (const item of value) {
     if (!isRecord(item)) continue;
     const id = toTrimmedString(item.id);
+    const sourceId = toTrimmedString(item.sourceId);
     const name = toTrimmedString(item.name);
     const emoji = toTrimmedString(item.emoji) ?? "";
     const groupType =
@@ -229,6 +230,7 @@ function normalizeCustomProxyGroups(value: unknown): CustomProxyGroup[] {
     const advanced = normalizeProxyGroupAdvancedConfig(item.advanced);
     out.push({
       id,
+      ...(sourceId ? { sourceId } : {}),
       name,
       emoji,
       ...(enabled === false ? { enabled: false } : {}),

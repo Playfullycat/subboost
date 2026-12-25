@@ -201,5 +201,40 @@ describe("ProxyGroupsCustomGroupsPanel card props", () => {
     });
     expect(advanced.props.rulesContent).not.toBeNull();
     expect(emptyAdvanced.props.rulesContent).toBeNull();
+    expect(card.description).toBe("自定义代理组");
+  });
+
+  it("passes source-bound fallback description to ProxyGroupsModuleCard unless user sets custom description", () => {
+    mocks.store.customProxyGroups = [
+      {
+        id: "source-group:s1",
+        sourceId: "s1",
+        name: "📦 主力机场",
+        emoji: "📦",
+        groupType: "select",
+      },
+      {
+        id: "source-group:s2",
+        sourceId: "s2",
+        name: "📦 家宽专线",
+        emoji: "📦",
+        description: "  香港自建节点组  ",
+        groupType: "fallback",
+      },
+    ];
+
+    renderToStaticMarkup(React.createElement(ProxyGroupsCustomGroupsPanel));
+
+    expect(mocks.cards[0].description).toBe("导入源独立分组 · 其他分流组与规则可直接选用");
+    expect(mocks.cards[0].module.description).toBe("导入源独立分组 · 其他分流组与规则可直接选用");
+    expect(mocks.cards[1].description).toBe("香港自建节点组");
+    expect(mocks.cards[1].module.description).toBe("香港自建节点组");
+
+    const advancedWithoutExisting = mocks.cards[0].renderAdvancedContent(null, 0) as React.ReactElement<any>;
+    expect(advancedWithoutExisting.props.advanced).toEqual({});
+    advancedWithoutExisting.props.onChange({ includeKeywords: ["HK"] });
+    expect(mocks.store.updateCustomProxyGroup).toHaveBeenCalledWith("source-group:s1", {
+      advanced: { includeKeywords: ["HK"] },
+    });
   });
 });

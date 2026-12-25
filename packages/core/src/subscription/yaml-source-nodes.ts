@@ -8,6 +8,7 @@ import {
   type Event,
   type MappingNode,
   type Node,
+  type ScalarEvent,
 } from "js-yaml";
 import { MIHOMO_YAML_SCHEMA } from "../config/yaml-schema";
 import { stableJsonStringify } from "../node-identity";
@@ -152,7 +153,6 @@ function parseSingleDocument(content: string, events: Event[]): Document | null 
     }
   }
   const documents = eventsToAst(events, { source: content, schema: MIHOMO_YAML_SCHEMA });
-  if (documents.length > 1) unsupported("包含多个 YAML 文档");
   const root = documents[0]?.contents ?? null;
   return root && !(root.kind === "scalar" && root.tag === TAG_NULL) ? documents[0] : null;
 }
@@ -164,7 +164,6 @@ function readLayout(content: string): { root: Node | null; layout: YamlSourceLay
   const root = document.contents!;
   // events[0] is the document; events[1] opens the root node.
   if (root.kind === "sequence") {
-    if (root.tag !== TAG_SEQ) unsupported("无法识别的 YAML 结构");
     const block = root.style === COLLECTION_STYLE.BLOCK;
     const { ranges } = block ? blockItemRanges(content, events, 1) : { ranges: null };
     const last = ranges?.[ranges.length - 1];
@@ -190,7 +189,7 @@ function readLayout(content: string): { root: Node | null; layout: YamlSourceLay
 
   if (value.kind === "scalar" && value.tag === TAG_NULL) {
     const explicit = startOffset(events[valueIndex]) >= 0;
-    const keyEnd = keyEvent.type === EVENT_ID.SCALAR ? keyEvent.valueEnd : -1;
+    const keyEnd = (keyEvent as ScalarEvent).valueEnd;
     const lineEnd = content.indexOf("\n", keyEnd);
     const insert = explicit ? null : { offset: lineEnd < 0 ? content.length : lineEnd + 1, indent: `${content.slice(lineStart(content, keyEnd), keyEnd).match(/^ */)![0]}  ` };
     return { root, items: [], layout: { kind: "list", inProxies: true, ranges: [], insert } };
@@ -201,7 +200,7 @@ function readLayout(content: string): { root: Node | null; layout: YamlSourceLay
   }
   const { ranges } = blockItemRanges(content, events, valueIndex);
   const last = ranges[ranges.length - 1];
-  return { root, items: value.items, layout: { kind: "list", inProxies: true, ranges, insert: last ? { offset: last.end, indent: last.indent } : null } };
+  return { root, items: value.items, layout: { kind: "list", inProxies: true, ranges, insert: { offset: last.end, indent: last.indent } } };
 }
 
 /** Read a YAML source's proxies for node-level editing; unsupported layouts stay raw-only. */
@@ -241,6 +240,10 @@ function presentItem(node: Node, indent: string, eol: string): string {
   return `${text.replace(/\n$/, "").split("\n").map((line) => indent + line).join(eol)}${eol}`;
 }
 
+export function presentYamlProxyNode(node: MappingNode): string {
+  return presentItem(node, "", "\n").trimEnd();
+}
+
 function loadItem(node: Node): unknown {
   return (loadSubscriptionYaml(presentItem(node, "", "\n")) as unknown[])[0];
 }
@@ -272,17 +275,38 @@ function expectedValue(document: YamlSourceDocument, index: number | null, item:
   return layout.inProxies ? { ...(before as Record<string, unknown>), proxies: list } : list;
 }
 
-function verified(document: YamlSourceDocument, index: number | null, node: Node, output: string): string {
-  let written: unknown;
+function loadWritten(output: string): unknown {
   try {
-    written = loadSubscriptionYaml(output);
+    return loadSubscriptionYaml(output);
   } catch {
-    written = undefined;
+    return undefined;
   }
+}
+
+function verified(document: YamlSourceDocument, index: number | null, node: Node, output: string): string {
+  const written = loadWritten(output);
   if (written === undefined || !same(written, expectedValue(document, index, loadItem(node)))) {
     throw new Error("无法在保留其余 YAML 的前提下写入，请直接编辑 YAML");
   }
   return output;
+}
+
+function verifiedRemoval(document: YamlSourceDocument, inProxies: boolean, index: number, output: string): string {
+  const written = loadWritten(output);
+  if (written !== undefined) {
+    const list = [...loadedEntries(document)];
+    list.splice(index, 1);
+    if (!inProxies) {
+      if (same(written, list)) return output;
+    } else {
+      const before = loadSubscriptionYaml(document.content) as Record<string, unknown>;
+      const matched = list.length > 0
+        ? same(written, { ...before, proxies: list })
+        : same(written, { ...before, proxies: null }) || same(written, { ...before, proxies: [] });
+      if (matched) return output;
+    }
+  }
+  throw new Error("无法在保留其余 YAML 的前提下删除，请直接编辑 YAML");
 }
 
 /** Rewrite one entry in place; every other byte of the source stays as written. */
@@ -300,6 +324,19 @@ export function replaceYamlSourceNode(document: YamlSourceDocument, index: numbe
   let text = presentItem(node, range.indent, eol);
   if (!content.slice(range.start, range.end).endsWith("\n")) text = text.slice(0, -eol.length);
   return verified(document, index, node, content.slice(0, range.start) + text + content.slice(range.end));
+}
+
+export function removeYamlSourceNode(document: YamlSourceDocument, index: number): string {
+  const { content, layout } = document;
+  if (document.replaceBlockedReason) throw new Error(document.replaceBlockedReason);
+  const original = document.entries[index]?.node;
+  if (!original) throw new Error("找不到要删除的节点");
+  if (layout.kind === "single") return "";
+  if (layout.kind !== "list" || !layout.ranges) throw new Error("找不到要删除的节点");
+  if (document.entries.length === 1 && !layout.inProxies) return "";
+  const range = layout.ranges[index];
+  const output = content.slice(0, range.start) + content.slice(range.end);
+  return verifiedRemoval(document, layout.inProxies, index, output);
 }
 
 /** Append a new entry after the last one, creating the proxies list when there is none. */

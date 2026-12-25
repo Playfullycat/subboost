@@ -11,6 +11,8 @@ export type SavedSource = {
   id: string;
   type: SavedSourceType;
   content: string;
+  remark?: string;
+  standaloneGroup?: boolean;
   useProxyProviders?: boolean;
   userinfoUrl?: string;
   userinfoUserAgent?: string;
@@ -77,6 +79,8 @@ export function normalizeSavedSourcesForPersistence(
     content: string,
     preferredId?: string
   ): SavedSource => {
+    const remark = toTrimmedString(record.remark);
+    const standaloneGroup = record.standaloneGroup === true ? true : undefined;
     const userinfoUrl = toTrimmedString(record.userinfoUrl);
     const userinfoUserAgent = toTrimmedString(record.userinfoUserAgent);
     const subscriptionUserInfo = normalizeSavedSourceUserInfo(record.subscriptionUserInfo);
@@ -90,6 +94,8 @@ export function normalizeSavedSourcesForPersistence(
       id: nextId(preferredId),
       type,
       content: type === "url" ? normalizeUrlContent(content) : content,
+      ...(remark ? { remark } : {}),
+      ...(standaloneGroup ? { standaloneGroup: true } : {}),
       ...(type === "url" && record.useProxyProviders === true ? { useProxyProviders: true } : {}),
       ...(type === "url" && userinfoUrl ? { userinfoUrl: normalizeUrlContent(userinfoUrl) } : {}),
       ...(type === "url" && userinfoUserAgent ? { userinfoUserAgent } : {}),

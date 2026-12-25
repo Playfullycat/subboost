@@ -121,28 +121,44 @@ describe("InputSourceEditorDialog", () => {
     expect(handlers.onClose).toHaveBeenCalledTimes(2);
   });
 
-  it("edits URL source metadata and proxy-provider options", () => {
+  it("edits URL source metadata, remark, standalone group toggle, and proxy-provider options", () => {
     const { html, handlers } = renderDialog();
 
     expect(html).toContain("高级编辑：订阅链接");
+    expect(html).toContain("备注");
+    expect(html).toContain("独立成为分流代理组");
     expect(html).toContain("proxy-providers模式");
     expect(html).toContain("proxy-providers 模式");
     expect(html).toContain("subscription-userinfo");
 
-    mocks.inputs[0].onChange({ target: { value: "B" } });
-    mocks.inputs[1].onChange({ target: { value: "{name}" } });
-    expect(mocks.inputs[2]).toEqual(expect.objectContaining({ value: "A-Node", readOnly: true }));
-    mocks.inputs[3].onChange({ target: { value: "https://next.example/sub" } });
-    mocks.inputs[4].onChange({ target: { value: "https://next.example/userinfo" } });
-    mocks.inputs[5].onChange({ target: { value: "Meta" } });
+    mocks.inputs[0].onChange({ target: { value: "主力机场" } });
+    mocks.inputs[0].onChange({ target: { value: "" } });
+    mocks.inputs[1].onChange({ target: { value: "B" } });
+    mocks.inputs[2].onChange({ target: { value: "{name}" } });
+    expect(mocks.inputs[3]).toEqual(expect.objectContaining({ value: "A-Node", readOnly: true }));
+    mocks.inputs[4].onChange({ target: { value: "https://next.example/sub" } });
+    mocks.inputs[5].onChange({ target: { value: "https://next.example/userinfo" } });
+    mocks.inputs[6].onChange({ target: { value: "Meta" } });
     mocks.switches[0].onCheckedChange(true);
+    mocks.switches[0].onCheckedChange(false);
+    mocks.switches[1].onCheckedChange(true);
 
+    expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { remark: "主力机场" });
+    expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { remark: undefined });
     expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { tag: "B" });
     expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { nameTemplate: "{name}" });
     expect(handlers.onUpdateContent).toHaveBeenCalledWith("source-url", "https://next.example/sub");
     expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { userinfoUrl: "https://next.example/userinfo" });
     expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { userinfoUserAgent: "Meta" });
+    expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { standaloneGroup: true });
+    expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { standaloneGroup: undefined });
     expect(handlers.onUpdateMeta).toHaveBeenCalledWith("source-url", { useProxyProviders: true });
+
+    renderDialog({
+      source: { ...urlSource, remark: "已有备注", standaloneGroup: true } as any,
+    });
+    expect(mocks.inputs[0]).toEqual(expect.objectContaining({ value: "已有备注" }));
+    expect(mocks.switches[0]).toEqual(expect.objectContaining({ checked: true }));
   });
 
   it("edits yaml and node text sources with a textarea", () => {

@@ -399,6 +399,221 @@ describe("useSubscriptionLink", () => {
     expect(payload.config.sources[0]).not.toHaveProperty("subscriptionUserInfo");
   });
 
+  it("preserves remark, standaloneGroup, and customProxyGroups sourceId across create and update", async () => {
+    const adapter = makeAdapter();
+    const storeSources = [
+      {
+        id: "source-1",
+        type: "url",
+        content: "https://one.example/sub",
+        remark: "  主力机场  ",
+        standaloneGroup: true,
+      },
+      {
+        id: "source-2",
+        type: "yaml",
+        content: "proxies: []",
+        remark: "   ",
+        standaloneGroup: false,
+      },
+      {
+        id: "source-3",
+        type: "nodes",
+        content: "ss://node",
+      },
+    ];
+    const customProxyGroups = [
+      {
+        id: "source-group:source-1",
+        sourceId: "source-1",
+        name: "📦 主力机场",
+        emoji: "📦",
+        memberSource: "filtered-nodes",
+        includeInGroupMembers: true,
+        groupType: "select",
+        advanced: { sourceIds: ["source-1"] },
+      },
+      {
+        id: "custom-manual",
+        name: "Manual",
+        emoji: "✨",
+        groupType: "select",
+      },
+    ];
+
+    let hook = useRenderedHook({
+      subscriptionAdapter: adapter,
+      storeSources,
+      customProxyGroups,
+      nodes: [],
+    });
+    hook.setSubscriptionName("Created With Standalone");
+    hook = useRenderedHook({
+      subscriptionAdapter: adapter,
+      storeSources,
+      customProxyGroups,
+      nodes: [],
+    });
+    await hook.handleCreateSubscription();
+
+    const createdCall = (adapter.saveSubscription as any).mock.calls[0][0];
+    expect(createdCall.isEditing).toBe(false);
+    expect(createdCall.payload.config.sources[0]).toMatchObject({
+      id: "source-1",
+      remark: "主力机场",
+      standaloneGroup: true,
+    });
+    expect(createdCall.payload.config.sources[1]).not.toHaveProperty("remark");
+    expect(createdCall.payload.config.sources[1]).not.toHaveProperty("standaloneGroup");
+    expect(createdCall.payload.config.sources[2]).not.toHaveProperty("remark");
+    expect(createdCall.payload.config.sources[2]).not.toHaveProperty("standaloneGroup");
+    expect(createdCall.payload.config.customProxyGroups).toEqual(customProxyGroups);
+
+    resetHookState();
+    const editingSubscription = {
+      id: "sub-existing",
+      token: "token-existing",
+      name: "Existing",
+      autoUpdateInterval: null,
+      smartNodeMatchingEnabled: true,
+    };
+    hook = useRenderedHook({
+      subscriptionAdapter: adapter,
+      editingSubscription,
+      storeSources,
+      customProxyGroups,
+      nodes: [],
+    });
+    hook.setSubscriptionName("Updated With Standalone");
+    hook = useRenderedHook({
+      subscriptionAdapter: adapter,
+      editingSubscription,
+      storeSources,
+      customProxyGroups,
+      nodes: [],
+    });
+    await hook.handleCreateSubscription();
+
+    const updatedCall = (adapter.saveSubscription as any).mock.calls[1][0];
+    expect(updatedCall).toMatchObject({
+      isEditing: true,
+      subscriptionId: "sub-existing",
+    });
+    expect(updatedCall.payload.config.sources[0]).toMatchObject({
+      id: "source-1",
+      remark: "主力机场",
+      standaloneGroup: true,
+    });
+    expect(updatedCall.payload.config.customProxyGroups[0]).toMatchObject({
+      id: "source-group:source-1",
+      sourceId: "source-1",
+    });
+  });
+
+  it("covers non-positive auto-update hours, default login href, non-JSON error responses, fallback URL strings, and copy timer reset", async () => {
+    vi.useFakeTimers();
+    try {
+      const noLoginHrefHook = useRenderedHook({
+        user: null,
+        subscriptionAdapter: {},
+      });
+      noLoginHrefHook.handleGenerateSubscription("quick");
+      const loginToast = mocks.toast.mock.calls.at(-1)?.[0] as any;
+      loginToast.action.props.onClick();
+      expect(globalThis.window.location.href).toBe("/login");
+
+      resetHookState();
+      const adapter = makeAdapter();
+      let hook = useRenderedHook({ subscriptionAdapter: adapter });
+      hook.setSubscriptionName("Zero Hours");
+      hook.setAutoUpdateEnabled(true);
+      hook.setAutoUpdateHours(0);
+      hook = useRenderedHook({ subscriptionAdapter: adapter });
+      await hook.handleCreateSubscription();
+      expect(adapter.saveSubscription).not.toHaveBeenCalled();
+      expect(mocks.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "自动更新间隔必须是有效小时数", variant: "warning" })
+      );
+
+      resetHookState();
+      const badJsonAdapter = makeAdapter({
+        saveSubscription: vi.fn(async () => ({
+          ok: false,
+          status: 502,
+          json: vi.fn(async () => {
+            throw new Error("invalid json");
+          }),
+        } as unknown as Response)),
+      });
+      const fallbackSources = [
+        {
+          id: "raw-url-1",
+          type: "url",
+          content: " raw-url-without-scheme ",
+          userinfoUrl: " raw-userinfo-without-scheme ",
+          lastParsedContent: " raw-last-parsed ",
+        },
+        {
+          id: "raw-url-2",
+          type: "url",
+          content: " second-raw-url ",
+        },
+      ];
+      hook = useRenderedHook({
+        subscriptionAdapter: badJsonAdapter,
+        storeSources: fallbackSources,
+        nodes: [],
+      });
+      hook.setSubscriptionName("Fallback URLs");
+      hook = useRenderedHook({
+        subscriptionAdapter: badJsonAdapter,
+        storeSources: fallbackSources,
+        nodes: [],
+      });
+      await hook.handleCreateSubscription();
+      const fallbackPayload = (badJsonAdapter.saveSubscription as any).mock.calls[0][0].payload;
+      expect(fallbackPayload.config.sources).toEqual([
+        expect.objectContaining({
+          id: "raw-url-1",
+          content: "raw-url-without-scheme",
+          userinfoUrl: "raw-userinfo-without-scheme",
+          lastParsedContent: "raw-last-parsed",
+        }),
+        expect.objectContaining({
+          id: "raw-url-2",
+          content: "second-raw-url",
+          lastParsedContent: "second-raw-url",
+        }),
+      ]);
+      expect(mocks.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "创建失败", variant: "destructive" })
+      );
+
+      hook.setSubscriptionUrl("https://subboost.test/s/token-copy");
+      hook = useRenderedHook({
+        subscriptionAdapter: badJsonAdapter,
+        storeSources: fallbackSources,
+        nodes: [],
+      });
+      await hook.handleCopyUrl();
+      hook = useRenderedHook({
+        subscriptionAdapter: badJsonAdapter,
+        storeSources: fallbackSources,
+        nodes: [],
+      });
+      expect(hook.copied).toBe(true);
+      vi.advanceTimersByTime(2000);
+      hook = useRenderedHook({
+        subscriptionAdapter: badJsonAdapter,
+        storeSources: fallbackSources,
+        nodes: [],
+      });
+      expect(hook.copied).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("persists resolved per-source subscription info for one source among multiple imports", async () => {
     const adapter = makeAdapter();
     mocks.bag.storeState.nodeNameFilter = {

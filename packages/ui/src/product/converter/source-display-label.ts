@@ -1,18 +1,16 @@
-interface BuildSourceDisplayLabelParams {
+export interface BuildSourceDisplayLabelParams {
   typeLabel: string;
+  remark?: string;
   tag?: string;
   order: number;
   total: number;
   orderPlacement?: "prefix" | "suffix";
 }
 
-/**
- * 构建导入源标题显示文案：
- * - 优先使用用户自定义 tag
- * - 未设置 tag 时回退到类型默认文案
- * - 多导入源时追加 #序号
- */
 export function buildSourceDisplayLabel(params: BuildSourceDisplayLabelParams): string {
+  const remark = typeof params.remark === "string" ? params.remark.trim() : "";
+  if (remark.length > 0) return remark;
+
   const typeLabel = typeof params.typeLabel === "string" ? params.typeLabel.trim() : "";
   const fallback = typeLabel || "导入源";
   const tag = typeof params.tag === "string" ? params.tag.trim() : "";

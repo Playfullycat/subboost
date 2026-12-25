@@ -18,6 +18,7 @@ import type {
 } from "@subboost/core/types/config";
 import { resolveProxyGroupMembers } from "@subboost/core/proxy-group-advanced";
 import { isSubscriptionInfoNodeName } from "@subboost/core/subscription/info-node-name";
+import { getSourceProxyProviderName } from "@subboost/core/subscription/proxy-providers";
 
 import { PROXY_GROUP_MODULES, type ProxyGroupModule, type ProxyGroupRule } from "./proxy-group-modules";
 import {
@@ -82,6 +83,10 @@ function usesFilteredNodeMembers(group: CustomProxyGroup): boolean {
   return group.memberSource === "filtered-nodes";
 }
 
+function isSourceBoundGroup(group: CustomProxyGroup): boolean {
+  return typeof group.sourceId === "string" && group.sourceId.trim().length > 0;
+}
+
 function isIncludedInGroupMembers(group: CustomProxyGroup): boolean {
   return group.includeInGroupMembers === true;
 }
@@ -137,8 +142,12 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
   const filteredNodeNames = nodeNames.filter((n) => !isSubscriptionInfoNodeName(n));
   const groups: ProxyGroup[] = [];
   const processedModules = new Set<string>();
-  const leadingCustomProxyGroups = activeCustomProxyGroups.filter(usesFilteredNodeMembers);
-  const inlineCustomProxyGroups = activeCustomProxyGroups.filter((group) => !usesFilteredNodeMembers(group));
+  const leadingCustomProxyGroups = activeCustomProxyGroups.filter(
+    (group) => usesFilteredNodeMembers(group) || isSourceBoundGroup(group)
+  );
+  const inlineCustomProxyGroups = activeCustomProxyGroups.filter(
+    (group) => !usesFilteredNodeMembers(group) && !isSourceBoundGroup(group)
+  );
 
   const enabledSet = new Set(enabledModules);
   // 默认顺序（影响 Clash 初始选中项）：节点选择 → 自动选择 → DIRECT → REJECT → 其它节点
@@ -155,6 +164,10 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
   );
   const customGroupNames = activeCustomProxyGroups
     .filter(isIncludedInGroupMembers)
+    .map((group) => (typeof group.name === "string" ? group.name.trim() : ""))
+    .filter(Boolean);
+  const sourceBoundGroupNames = activeCustomProxyGroups
+    .filter((group) => isSourceBoundGroup(group) && isIncludedInGroupMembers(group))
     .map((group) => (typeof group.name === "string" ? group.name.trim() : ""))
     .filter(Boolean);
   const policyTargets = (...targets: unknown[]) => {
@@ -186,7 +199,7 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
         "DIRECT",
         "REJECT"
       );
-  const customBaseProxies = fallbackTargets("DIRECT", "REJECT", ...filteredNodeNames);
+  const customBaseProxies = fallbackTargets("DIRECT", "REJECT", ...sourceBoundGroupNames, ...filteredNodeNames);
   const availableMemberProxyNames = fallbackTargets(
     "DIRECT",
     "REJECT",
@@ -240,6 +253,7 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
         if (module.id === "select") {
           const defaultProxies = fallbackTargets(
             autoTarget,
+            ...sourceBoundGroupNames,
             "DIRECT",
             "REJECT",
             ...nodeNames
@@ -351,6 +365,64 @@ export function generateProxyGroups(options: ProxyGroupGenerateOptions): ProxyGr
   };
 
   const createCustomProxyGroup = (customGroup: CustomProxyGroup): ProxyGroup => {
+    const boundSourceId = typeof customGroup.sourceId === "string" ? customGroup.sourceId.trim() : "";
+    if (boundSourceId) {
+      const effectiveAdvanced: ProxyGroupAdvancedConfig = {
+        ...customGroup.advanced,
+        sourceIds: [boundSourceId],
+      };
+      const resolveSourceCustom = (defaultProxyNames: string[]) =>
+        resolveGroupProxyNames(defaultProxyNames, effectiveAdvanced, {
+          kind: "custom",
+          id: customGroup.id,
+          name: customGroup.name,
+        });
+      const providerName = getSourceProxyProviderName(boundSourceId);
+      const sourceProviderUse = proxyProviderNames.includes(providerName) ? { use: [providerName] } : {};
+
+      if (customGroup.groupType === "url-test" || customGroup.groupType === "fallback") {
+        return createGeneratedProxyGroup(
+          customGroup.name,
+          customGroup.groupType,
+          resolveSourceCustom(filteredNodeNames),
+          undefined,
+          sourceProviderUse,
+          effectiveAdvanced.testUrl
+        );
+      }
+      if (customGroup.groupType === "load-balance") {
+        return createGeneratedProxyGroup(
+          customGroup.name,
+          customGroup.groupType,
+          resolveSourceCustom(filteredNodeNames),
+          customGroup.strategy ?? DEFAULT_LOAD_BALANCE_STRATEGY,
+          sourceProviderUse
+        );
+      }
+      if (customGroup.groupType === "reject-first") {
+        return {
+          name: customGroup.name,
+          type: "select",
+          proxies: resolveSourceCustom(["REJECT", "DIRECT", ...filteredNodeNames]),
+          ...sourceProviderUse,
+        };
+      }
+      if (customGroup.groupType === "direct-first") {
+        return {
+          name: customGroup.name,
+          type: "select",
+          proxies: resolveSourceCustom(["DIRECT", "REJECT", ...filteredNodeNames]),
+          ...sourceProviderUse,
+        };
+      }
+      return {
+        name: customGroup.name,
+        type: "select",
+        proxies: resolveSourceCustom([...filteredNodeNames, "DIRECT", "REJECT"]),
+        ...sourceProviderUse,
+      };
+    }
+
     const resolveCustom = (defaultProxyNames: string[]) =>
       resolveGroupProxyNames(defaultProxyNames, customGroup.advanced, {
         kind: "custom",

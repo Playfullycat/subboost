@@ -11,6 +11,7 @@ import {
 } from "./proxy-groups";
 import type { CustomProxyGroup } from "@subboost/core/types/config";
 import type { ParsedNode } from "@subboost/core/types/node";
+import { withNodeSourceId } from "@subboost/core/subscription/node-source-state";
 
 function node(name: string): ParsedNode {
   return {
@@ -578,5 +579,277 @@ describe("proxy group generator", () => {
     expect(rejectLocal?.proxies?.slice(0, 2)).toEqual(["REJECT", "DIRECT"]);
     expect(filteredReject?.proxies).toEqual(["REJECT", "DIRECT", "Korea Node"]);
     expect(groups.find((group) => group.name === "🐟 漏网之鱼")?.proxies).toContain("Direct Local");
+  });
+
+  it("scopes source-bound groups to their source nodes/provider and exposes them in select and custom groups", () => {
+    const nodes = [
+      withNodeSourceId(node("余额 | 50GB"), "src-a"),
+      withNodeSourceId(node("A-HK"), "src-a"),
+      withNodeSourceId(node("A-SG"), "src-a"),
+      withNodeSourceId(node("B-US"), "src-b"),
+    ];
+
+    const groups = generateProxyGroups({
+      nodes,
+      proxyProviderNames: ["url_src-b", "url_other"],
+      enabledModules: ["select", "auto", "ai"],
+      ruleProviderBaseUrl: "https://rules.example.com",
+      testUrl: "https://probe.example.com/204",
+      testInterval: 90,
+      customProxyGroups: [
+        {
+          id: "source-group:src-a",
+          sourceId: "src-a",
+          name: "📦 机场A",
+          emoji: "📦",
+          memberSource: "filtered-nodes",
+          includeInGroupMembers: true,
+          groupType: "select",
+          advanced: { sourceIds: ["src-b"] },
+        },
+        {
+          id: "source-group:src-b",
+          sourceId: "src-b",
+          name: "📦 机场B",
+          emoji: "📦",
+          includeInGroupMembers: true,
+          groupType: "url-test",
+          advanced: { testUrl: "https://probe.example.com/b" },
+        },
+        {
+          id: "source-group:hidden",
+          sourceId: "src-a",
+          name: "📦 隐藏源组",
+          emoji: "📦",
+          includeInGroupMembers: false,
+          groupType: "direct-first",
+        },
+        customGroup("routing", "select"),
+      ],
+    });
+
+    expect(groups.slice(0, 3).map((group) => group.name)).toEqual(["📦 机场A", "📦 机场B", "📦 隐藏源组"]);
+
+    const groupA = groups.find((group) => group.name === "📦 机场A");
+    expect(groupA).toEqual({
+      name: "📦 机场A",
+      type: "select",
+      proxies: ["A-HK", "A-SG", "DIRECT", "REJECT"],
+    });
+
+    const groupB = groups.find((group) => group.name === "📦 机场B");
+    expect(groupB).toEqual({
+      name: "📦 机场B",
+      type: "url-test",
+      proxies: ["B-US"],
+      use: ["url_src-b"],
+      url: "https://probe.example.com/b",
+      interval: 90,
+      lazy: false,
+    });
+
+    const hiddenSourceGroup = groups.find((group) => group.name === "📦 隐藏源组");
+    expect(hiddenSourceGroup).toEqual({
+      name: "📦 隐藏源组",
+      type: "select",
+      proxies: ["DIRECT", "REJECT", "A-HK", "A-SG"],
+    });
+
+    expect(groups.find((group) => group.name === "🚀 节点选择")?.proxies).toEqual([
+      "⚡ 自动选择",
+      "📦 机场A",
+      "📦 机场B",
+      "DIRECT",
+      "REJECT",
+      "余额 | 50GB",
+      "A-HK",
+      "A-SG",
+      "B-US",
+    ]);
+
+    expect(groups.find((group) => group.name === "Custom routing")?.proxies).toEqual([
+      "DIRECT",
+      "REJECT",
+      "📦 机场A",
+      "📦 机场B",
+      "A-HK",
+      "A-SG",
+      "B-US",
+    ]);
+
+    expect(groups.find((group) => group.name.includes("AI"))?.proxies).toEqual([
+      "🚀 节点选择",
+      "⚡ 自动选择",
+      "DIRECT",
+      "REJECT",
+      "📦 机场A",
+      "📦 机场B",
+      "A-HK",
+      "A-SG",
+      "B-US",
+    ]);
+  });
+
+  it("supports fallback, load-balance, and reject-first variants on source-bound groups", () => {
+    const nodes = [withNodeSourceId(node("S-1"), "src/1"), withNodeSourceId(node("Other"), "src-2")];
+    const groups = generateProxyGroups({
+      nodes,
+      proxyProviderNames: ["url_src_1"],
+      enabledModules: ["select"],
+      ruleProviderBaseUrl: "https://rules.example.com",
+      testUrl: "https://probe.example.com/204",
+      testInterval: 60,
+      customProxyGroups: [
+        {
+          id: "source-group:fb",
+          sourceId: "src/1",
+          name: "📦 故障转移源",
+          emoji: "📦",
+          includeInGroupMembers: true,
+          groupType: "fallback",
+        },
+        {
+          id: "source-group:lb-default",
+          sourceId: "src/1",
+          name: "📦 均衡默认源",
+          emoji: "📦",
+          includeInGroupMembers: true,
+          groupType: "load-balance",
+        },
+        {
+          id: "source-group:lb-rr",
+          sourceId: "src/1",
+          name: "📦 均衡轮询源",
+          emoji: "📦",
+          includeInGroupMembers: true,
+          groupType: "load-balance",
+          strategy: "round-robin",
+        },
+        {
+          id: "source-group:reject",
+          sourceId: "src/1",
+          name: "📦 拒绝优先源",
+          emoji: "📦",
+          includeInGroupMembers: true,
+          groupType: "reject-first",
+        },
+      ],
+    });
+
+    expect(groups.find((group) => group.name === "📦 故障转移源")).toEqual({
+      name: "📦 故障转移源",
+      type: "fallback",
+      proxies: ["S-1"],
+      use: ["url_src_1"],
+      url: "https://probe.example.com/204",
+      interval: 60,
+    });
+    expect(groups.find((group) => group.name === "📦 均衡默认源")).toMatchObject({
+      type: "load-balance",
+      proxies: ["S-1"],
+      use: ["url_src_1"],
+      strategy: "consistent-hashing",
+    });
+    expect(groups.find((group) => group.name === "📦 均衡轮询源")).toMatchObject({
+      type: "load-balance",
+      proxies: ["S-1"],
+      use: ["url_src_1"],
+      strategy: "round-robin",
+    });
+    expect(groups.find((group) => group.name === "📦 拒绝优先源")).toEqual({
+      name: "📦 拒绝优先源",
+      type: "select",
+      proxies: ["REJECT", "DIRECT", "S-1"],
+      use: ["url_src_1"],
+    });
+  });
+
+  it("activates logic-referenced rule providers targeting source-bound groups and handles edge metadata helpers", () => {
+    const sourceGroup: CustomProxyGroup = {
+      id: "source-group:src-a",
+      sourceId: "src-a",
+      name: "📦 机场A",
+      emoji: "📦",
+      includeInGroupMembers: true,
+      groupType: "select",
+    };
+    const disabledGroup: CustomProxyGroup = {
+      id: "disabled-target",
+      name: "Disabled",
+      emoji: "",
+      enabled: false,
+      groupType: "select",
+    };
+
+    const groups = generateProxyGroups({
+      nodes: [node("Node A")],
+      enabledModules: ["auto"],
+      ruleProviderBaseUrl: "https://rules.example.com",
+      testUrl: "https://probe.example.com/204",
+      testInterval: 60,
+      proxyGroupAdvanced: {
+        auto: { groupType: "load-balance" },
+      },
+      customProxyGroups: [
+        {
+          id: "source-group:non-string-name",
+          sourceId: "src-a",
+          name: null as never,
+          emoji: "",
+          includeInGroupMembers: true,
+          groupType: "url-test",
+        },
+        {
+          id: "inline-lb-default",
+          name: "Inline LB Default",
+          emoji: "",
+          groupType: "load-balance",
+        },
+      ],
+    });
+    expect(groups.find((group) => group.name === "⚡ 自动选择")?.strategy).toBe("consistent-hashing");
+    expect(groups.find((group) => group.name === "Inline LB Default")?.strategy).toBe("consistent-hashing");
+
+    const providers = generateRuleProviders({
+      nodes: [node("Node A")],
+      availablePolicyTargets: ["DIRECT"],
+      enabledModules: [],
+      ruleProviderBaseUrl: "https://rules.example.com",
+      testUrl: "https://probe.example.com/204",
+      testInterval: 60,
+      customProxyGroups: [sourceGroup, disabledGroup],
+      customRules: [
+        {
+          id: "logic-ref",
+          type: "AND",
+          value: "((RULE-SET,openai),(RULE-SET,cn),(RULE-SET,text-set))",
+          target: { kind: "custom", id: "source-group:src-a" },
+        },
+      ],
+      customRuleSets: [
+        {
+          id: "text-set",
+          name: "Text Set",
+          behavior: "classical",
+          format: "text",
+          path: "https://rules.example.com/list.txt",
+          target: { kind: "custom", id: "disabled-target" },
+        },
+      ],
+    });
+
+    expect(providers.openai).toMatchObject({
+      url: "https://rules.example.com/geosite/openai.mrs",
+      format: "mrs",
+    });
+    expect(providers.cn).toMatchObject({
+      url: "https://rules.example.com/geosite/cn.mrs",
+    });
+    expect(providers["text-set"]).toMatchObject({
+      path: "./ruleset/text-set.txt",
+      format: "text",
+    });
+    expect(getGroupTarget("select")).toBe("🚀 节点选择");
+    expect(getAllGroupNames(["select"])).toEqual(["🚀 节点选择"]);
   });
 });

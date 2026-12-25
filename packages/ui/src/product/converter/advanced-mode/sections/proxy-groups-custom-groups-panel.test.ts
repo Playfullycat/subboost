@@ -23,6 +23,12 @@ vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
     ...actual,
+    createElement: (type: any, props: any, ...children: any[]) => {
+      if (stateMock.enabled && type === "button") {
+        mocks.captures.rawButtons.push(props ?? {});
+      }
+      return actual.createElement(type, props, ...children);
+    },
     useState: (initial: unknown) => {
       if (!stateMock.enabled) return actual.useState(initial);
       const index = stateMock.callIndex++;
@@ -38,6 +44,26 @@ vi.mock("react", async (importOriginal) => {
       });
       stateMock.setters[index] = setter;
       return [value, setter];
+    },
+  };
+});
+
+vi.mock("react/jsx-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react/jsx-runtime")>();
+  const capture = (type: any, props: any) => {
+    if (stateMock.enabled && type === "button") {
+      mocks.captures.rawButtons.push(props ?? {});
+    }
+  };
+  return {
+    ...actual,
+    jsx: (type: any, props: any, key?: any) => {
+      capture(type, props);
+      return actual.jsx(type, props, key);
+    },
+    jsxs: (type: any, props: any, key?: any) => {
+      capture(type, props);
+      return actual.jsxs(type, props, key);
     },
   };
 });
@@ -166,6 +192,7 @@ function renderPanel(overrides: Record<number, unknown> = {}) {
   stateMock.overrides = overrides;
   stateMock.setters = [];
   mocks.captures.buttons = [];
+  mocks.captures.rawButtons = [];
   mocks.captures.inputs = [];
   mocks.captures.typeMenus = [];
   mocks.captures.ruleRows = [];
@@ -535,5 +562,126 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
       description: "",
       groupType: "select",
     });
+  });
+
+  it("renders source-bound fallback description when source group has no custom description", () => {
+    mocks.store.customProxyGroups = [
+      {
+        id: "source-group:s1",
+        sourceId: "s1",
+        name: "📦 主力机场",
+        emoji: "📦",
+        groupType: "select",
+      },
+      {
+        id: "source-group:s2",
+        sourceId: "s2",
+        name: "📦 家宽专线",
+        emoji: "📦",
+        description: "自定义专线说明",
+        groupType: "url-test",
+      },
+      customGroup,
+    ];
+    mocks.store.customRuleSets = [];
+    const { html } = renderPanel();
+
+    expect(html).toContain("导入源独立分组 · 其他分流组与规则可直接选用");
+    expect(html).toContain("自定义专线说明");
+    expect(html).toContain("自定义代理组");
+  });
+
+  it("toggles group expansion, handles advanced settings dialog lifecycle, and filters malformed rule entries", () => {
+    const collapsed = renderPanel();
+    const expandBtn = mocks.captures.rawButtons.find((props: any) => props.title === "展开");
+    expandBtn.onClick();
+    expect(Array.from((collapsed.setters[0] as any).lastValue)).toEqual(["custom-1"]);
+
+    const expanded = renderPanel({ 0: new Set(["custom-1"]) });
+    const collapseBtn = mocks.captures.rawButtons.find((props: any) => props.title === "收起");
+    collapseBtn.onClick();
+    expect(Array.from((expanded.setters[0] as any).lastValue)).toEqual([]);
+
+    mocks.store.builtinRuleEdits = {
+      "invalid-key": { target: { kind: "custom", id: "custom-1" } },
+      "module:auto:builtin-a": { enabled: true },
+      "module:missing:builtin-a": { target: { kind: "custom", id: "custom-1" } },
+      "module:auto:missing-rule": { target: { kind: "custom", id: "custom-1" } },
+      "module:cn:cn-ip": { target: { kind: "custom", id: "custom-1" } },
+    };
+    mocks.store.customProxyGroups = [
+      { id: "custom-1", name: "🧩 Custom", emoji: "", description: "已有描述", groupType: "load-balance", strategy: "round-robin" },
+      { id: "blank-target", name: "   ", emoji: "", groupType: "select" },
+    ];
+    renderPanel({ 0: new Set(["custom-1"]) });
+
+    mocks.captures.moveMenus[0].onMove(null);
+    mocks.captures.moveMenus[1].onMove(null);
+    mocks.captures.moveMenus[0].onMove({ kind: "custom", id: "blank-target", name: "   " });
+    expect(mocks.store.moveModuleRule).not.toHaveBeenCalled();
+
+    const renameButton = mocks.captures.buttons.find((props: any) => props.title === "改名");
+    renameButton.onClick({ stopPropagation: vi.fn() });
+    expect(stateMock.setters[5]).toHaveBeenCalledWith("已有描述");
+
+    renderPanel({ 3: "custom-1", 4: "RenamedNoEmoji", 5: "新描述" });
+    mocks.captures.buttons.find((props: any) => props.title === "保存").onClick();
+    expect(mocks.store.updateCustomProxyGroup).toHaveBeenCalledWith("custom-1", {
+      name: "🧩 RenamedNoEmoji",
+      emoji: "🧩",
+      description: "新描述",
+    });
+
+    const dialogRender = renderPanel({ 6: "custom-1" });
+    mocks.captures.settingsDialogs[0].onOpenChange(true);
+    expect(dialogRender.setters[6]).not.toHaveBeenCalled();
+    mocks.captures.settingsDialogs[0].onOpenChange(false);
+    expect(dialogRender.setters[6]).toHaveBeenCalledWith(null);
+
+    mocks.captures.settingsDialogs[0].onSave({
+      groupType: "load-balance",
+      strategy: undefined,
+      testUrl: "https://cp.cloudflare.com/generate_204",
+      listener: { port: 7895, enabled: true, allowLan: false },
+    });
+    expect(mocks.store.updateCustomProxyGroup).toHaveBeenLastCalledWith("custom-1", {
+      advanced: { testUrl: "https://cp.cloudflare.com/generate_204" },
+      groupType: "load-balance",
+      strategy: "round-robin",
+    });
+    expect(mocks.store.setGroupListener).toHaveBeenLastCalledWith(
+      { kind: "custom", id: "custom-1" },
+      { port: 7895, enabled: true, allowLan: false }
+    );
+
+    mocks.store.customProxyGroups = [{ id: "custom-1", name: "🧩 Custom", emoji: "🧩", groupType: "select" }];
+    renderPanel({ 6: "custom-1" });
+    mocks.captures.settingsDialogs[0].onSave({
+      groupType: "load-balance",
+      strategy: undefined,
+      listener: null,
+    });
+    expect(mocks.store.updateCustomProxyGroup).toHaveBeenLastCalledWith("custom-1", {
+      groupType: "load-balance",
+      strategy: "consistent-hashing",
+    });
+
+    renderPanel({ 6: "missing-group" });
+    expect(mocks.captures.settingsDialogs).toHaveLength(0);
+
+    mocks.store = {
+      enabledProxyGroups: [],
+      hiddenProxyGroups: [],
+      addCustomProxyGroup: vi.fn(),
+      removeCustomProxyGroup: vi.fn(),
+      updateCustomProxyGroup: vi.fn(),
+      updateCustomRule: vi.fn(),
+      removeCustomRule: vi.fn(),
+      moveModuleRule: vi.fn(),
+      removeModuleRule: vi.fn(),
+      setGroupListener: vi.fn(),
+    };
+    const emptyDefaults = renderPanel();
+    expect(emptyDefaults.html).toContain("暂无自定义分组");
   });
 });

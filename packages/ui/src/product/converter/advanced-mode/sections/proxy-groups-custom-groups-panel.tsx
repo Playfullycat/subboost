@@ -9,6 +9,7 @@ import { toast } from "@subboost/ui/components/ui/toaster";
 import { PROXY_GROUP_MODULES, type ProxyGroupModule } from "@subboost/core/generator/proxy-groups";
 import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
 import { resolveProxyGroupTargetContainer } from "@subboost/core/proxy-group-targets";
+import { isSourceBoundProxyGroup } from "@subboost/core/subscription/source-proxy-group";
 import { DEFAULT_LOAD_BALANCE_STRATEGY, type LoadBalanceStrategy, type ProxyGroupGroupType, type ProxyGroupRuleTarget } from "@subboost/core/types/config";
 import { useConfigStore } from "@subboost/ui/store/config-store";
 import { getGeneratedPolicyTargetContext } from "@subboost/ui/store/config-store/generated-policy-targets";
@@ -279,7 +280,10 @@ export function ProxyGroupsCustomGroupsPanel({
               return belongsToGroup(edit.target, group.id) ? [{ sourceModule, rule }] : [];
             });
             const totalRules = groupRuleSets.length + movedBuiltinRules.length + manualRules.length;
-            const description = group.description?.trim() || "自定义代理组";
+            const fallbackDescription = isSourceBoundProxyGroup(group)
+              ? "导入源独立分组 · 其他分流组与规则可直接选用"
+              : "自定义代理组";
+            const description = group.description?.trim() || fallbackDescription;
             const nodeCount = nodeCounts?.get(group.name) ?? 0;
 
             const toggleExpand = () => {

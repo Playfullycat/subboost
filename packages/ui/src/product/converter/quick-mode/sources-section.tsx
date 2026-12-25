@@ -8,15 +8,18 @@ import { cn } from "@subboost/ui/lib/utils";
 import { SubscriptionImportErrorBadge } from "@subboost/ui/product/converter/subscription-import-error";
 import { buildSourceDisplayLabel } from "@subboost/ui/product/converter/source-display-label";
 import { AddSourceMenu, SourceStatusPopover, SourceTypeChoices } from "@subboost/ui/product/converter/source-controls";
+import { SourceInlineRemark, SourceStandaloneGroupToggle } from "@subboost/ui/product/converter/source-inline-controls";
 import { SourceEditorDialog } from "@subboost/ui/product/converter/source-editor-dialog";
 import { useSubscriptionSourcesController } from "@subboost/ui/product/converter/use-subscription-sources-controller";
 import { sourceTypeInfo } from "./constants";
 
 export function SourcesSection() {
   const {
+    addDiySource,
     addSource,
     applyExpandedSourceContent,
     closeExpandedSourceEditor,
+    expandedSourceInitialPage,
     expandedSourceTailscaleStateDirs,
     error,
     expandedSource,
@@ -25,8 +28,8 @@ export function SourcesSection() {
     moveSource,
     nodeCount,
     nodesBySourceId,
+    openExpandedSourceEditor,
     removeSource,
-    setExpandedSourceId,
     setShowAddMenu,
     showAddMenu,
     sources,
@@ -41,7 +44,7 @@ export function SourcesSection() {
       <div className="flex flex-col gap-2">
         {sources.map((source, index) => {
           const typeInfo = sourceTypeInfo[source.type];
-          const sourceDisplayLabel = buildSourceDisplayLabel({
+          const fallbackSourceLabel = buildSourceDisplayLabel({
             typeLabel: typeInfo.label,
             tag: source.tag,
             order: index + 1,
@@ -50,19 +53,24 @@ export function SourcesSection() {
           const sourceNodes = nodesBySourceId.get(source.id) ?? [];
           return (
             <div key={source.id} className="flex flex-col gap-1.5 flex-shrink-0">
-              {/* Source Header */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <SourceTypeChoices value={source.type} onChange={(type) => updateSourceType(source.id, type)} />
-                  <span className="text-xs text-fg-50">
-                    {sourceDisplayLabel}
-                  </span>
+                  <SourceInlineRemark
+                    value={source.remark}
+                    fallbackLabel={fallbackSourceLabel}
+                    onChange={(remark) => updateSourceMeta(source.id, { remark: remark || undefined })}
+                  />
+                  <SourceStandaloneGroupToggle
+                    checked={Boolean(source.standaloneGroup)}
+                    onCheckedChange={(checked) => updateSourceMeta(source.id, { standaloneGroup: checked || undefined })}
+                  />
                   <SourceStatusPopover source={source} nodes={sourceNodes} />
                   {(source.errorInfo || source.error) && (
                     <SubscriptionImportErrorBadge errorInfo={source.errorInfo} errorMessage={source.error} />
                   )}
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="ml-auto flex shrink-0 items-center gap-1">
                   <div className="flex flex-col">
                     <IconButton
                       label="上移"
@@ -86,7 +94,7 @@ export function SourcesSection() {
                   <IconButton
                     label="高级编辑"
                     variant="ghost"
-                    onClick={() => setExpandedSourceId(source.id)}
+                    onClick={() => openExpandedSourceEditor(source.id)}
                     className="h-6 w-6 rounded p-1 text-fg-30 hover:bg-ink/5 hover:text-fg-60"
                   >
                     <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -151,7 +159,7 @@ export function SourcesSection() {
         })}
 
         <div className="flex-shrink-0">
-          <AddSourceMenu open={showAddMenu} onOpenChange={setShowAddMenu} onAdd={addSource} />
+          <AddSourceMenu open={showAddMenu} onOpenChange={setShowAddMenu} onAdd={addSource} onAddDiy={addDiySource} />
         </div>
 
         {/* Status */}
@@ -176,6 +184,7 @@ export function SourcesSection() {
         onUpdateMeta={updateSourceMeta}
         onApplyContent={applyExpandedSourceContent}
         tailscaleStateDirs={expandedSourceTailscaleStateDirs}
+        initialPage={expandedSourceInitialPage}
       />
     </>
   );

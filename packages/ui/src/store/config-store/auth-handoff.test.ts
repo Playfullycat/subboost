@@ -344,6 +344,8 @@ describe("auth config handoff", () => {
               id: "source-1",
               type: "url",
               content: "https://example.com/sub",
+              remark: "   ",
+              standaloneGroup: false,
               parsed: "yes",
               nodeCount: Number.NaN,
               subscriptionUserInfo: "bad",
@@ -361,5 +363,193 @@ describe("auth config handoff", () => {
       sharedHealthChecks: false,
       nodeNameFilter: { enabled: false, excludeRegexes: [] },
     });
+  });
+
+  it("captures and restores remark and standaloneGroup while syncing source-bound proxy groups", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    const storage = createStorage();
+    installStorage(storage);
+
+    captureAuthConfigHandoff({
+      ...structuredClone(initialState),
+      sources: [
+        {
+          id: "s1",
+          type: "url",
+          content: "",
+          remark: "  主力机场  ",
+          standaloneGroup: true,
+        },
+        {
+          id: "s2",
+          type: "yaml",
+          content: "",
+          remark: "仅备注",
+        },
+      ],
+      customProxyGroups: [
+        {
+          id: "source-group:s1",
+          sourceId: "s1",
+          name: "🚀 旧名",
+          emoji: "🚀",
+          groupType: "url-test",
+          advanced: { includeRegex: "HK", sourceIds: ["s1"] },
+        },
+        {
+          id: "source-group:orphan",
+          sourceId: "orphan",
+          name: "📦 孤儿组",
+          emoji: "📦",
+          groupType: "select",
+        },
+        {
+          id: "user-1",
+          name: "🧩 用户组",
+          emoji: "🧩",
+          groupType: "select",
+        },
+      ],
+      dialerProxyGroups: [
+        {
+          id: "d1",
+          name: "🚀 主力机场",
+          type: "select",
+          relayNodes: ["DIRECT"],
+          targetNodes: [],
+        },
+      ],
+    } as any);
+
+    const consumed = consumeAuthConfigHandoff();
+
+    expect(consumed?.sources).toEqual([
+      {
+        id: "s1",
+        type: "url",
+        content: "",
+        remark: "主力机场",
+        standaloneGroup: true,
+      },
+      {
+        id: "s2",
+        type: "yaml",
+        content: "",
+        remark: "仅备注",
+      },
+    ]);
+    expect(consumed?.customProxyGroups).toEqual([
+      expect.objectContaining({
+        id: "source-group:s1",
+        sourceId: "s1",
+        name: "🚀 主力机场 (2)",
+        emoji: "🚀",
+        groupType: "url-test",
+        advanced: { includeRegex: "HK", sourceIds: ["s1"] },
+      }),
+      expect.objectContaining({
+        id: "user-1",
+        name: "🧩 用户组",
+      }),
+    ]);
+    expect(consumed?.proxyGroupAdvancedModeEnabled).toBe(false);
+
+    const synthesizedStorage = createStorage({
+      [AUTH_CONFIG_HANDOFF_STORAGE_NAME]: JSON.stringify({
+        version: 1,
+        createdAt: 1_700_000_000_000,
+        state: {
+          sources: [
+            {
+              id: "s-only",
+              type: "nodes",
+              content: "ss://node",
+              remark: "直连节点",
+              standaloneGroup: true,
+            },
+          ],
+        },
+      }),
+    });
+    installStorage(synthesizedStorage);
+
+    const synthesized = consumeAuthConfigHandoff();
+    expect(synthesized?.customProxyGroups).toEqual([
+      expect.objectContaining({
+        id: "source-group:s-only",
+        sourceId: "s-only",
+        name: "📦 直连节点",
+      }),
+    ]);
+    expect(synthesized?.proxyGroupAdvancedModeEnabled).toBe(true);
+  });
+
+  it("handles empty storage checks, non-record envelopes, malformed source arrays, and unreadable checks", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    const empty = createStorage();
+    installStorage(empty);
+    expect(hasAuthConfigHandoff()).toBe(false);
+
+    captureAuthConfigHandoff({
+      ...structuredClone(initialState),
+      enabledProxyGroups: ["select"],
+    } as any);
+    expect(hasAuthConfigHandoff()).toBe(true);
+    expect(consumeAuthConfigHandoff()?.enabledProxyGroups).toEqual(["select"]);
+
+    const nonRecordState = createStorage({
+      [AUTH_CONFIG_HANDOFF_STORAGE_NAME]: JSON.stringify({
+        version: 1,
+        createdAt: 1_700_000_000_000,
+        state: null,
+      }),
+    });
+    installStorage(nonRecordState);
+    expect(consumeAuthConfigHandoff()).toBeNull();
+
+    const nonArraySources = createStorage({
+      [AUTH_CONFIG_HANDOFF_STORAGE_NAME]: JSON.stringify({
+        version: 1,
+        createdAt: 1_700_000_000_000,
+        state: {
+          sources: "invalid",
+        },
+      }),
+    });
+    installStorage(nonArraySources);
+    expect(consumeAuthConfigHandoff()?.sources).toBeUndefined();
+
+    const primitiveSourceItem = createStorage({
+      [AUTH_CONFIG_HANDOFF_STORAGE_NAME]: JSON.stringify({
+        version: 1,
+        createdAt: 1_700_000_000_000,
+        state: {
+          sources: ["bad-item"],
+        },
+      }),
+    });
+    installStorage(primitiveSourceItem);
+    expect(consumeAuthConfigHandoff()?.sources).toBeUndefined();
+
+    const namelessDialerWithSources = createStorage({
+      [AUTH_CONFIG_HANDOFF_STORAGE_NAME]: JSON.stringify({
+        version: 1,
+        createdAt: 1_700_000_000_000,
+        state: {
+          sources: [{ id: "s1", type: "url", content: "https://example.com/sub", standaloneGroup: true }],
+          dialerProxyGroups: [{ id: "d1" }],
+        },
+      }),
+    });
+    installStorage(namelessDialerWithSources);
+    expect(consumeAuthConfigHandoff()?.customProxyGroups).toHaveLength(1);
+
+    const throwingCheck = createStorage();
+    throwingCheck.getItem.mockImplementationOnce(() => {
+      throw new Error("denied");
+    });
+    installStorage(throwingCheck);
+    expect(hasAuthConfigHandoff()).toBe(false);
+    expect(throwingCheck.removeItem).toHaveBeenCalledWith(AUTH_CONFIG_HANDOFF_STORAGE_NAME);
   });
 });

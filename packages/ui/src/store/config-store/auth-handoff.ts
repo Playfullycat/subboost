@@ -1,7 +1,10 @@
 import type { ConfigState, SourceType, SubscriptionSource } from "./definitions";
 import { initialState } from "./definitions";
+import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-groups";
 import { safeParseJsonObject } from "@subboost/core/json";
+import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
 import { normalizeNodeNameFilterConfig } from "@subboost/core/subscription/node-name-filter";
+import { syncSourceProxyGroups } from "@subboost/core/subscription/source-proxy-group";
 import { resolveProxyGroupAdvancedModeEnabled } from "@subboost/core/proxy-group-advanced-mode";
 import { normalizeRuleModelFromConfig } from "@subboost/core/rules/rule-model";
 
@@ -58,6 +61,8 @@ function sourceArray(value: unknown): SubscriptionSource[] | undefined {
     if (typeof item.id !== "string" || !validSourceType(item.type) || typeof item.content !== "string") {
       return undefined;
     }
+    const remark = typeof item.remark === "string" && item.remark.trim() ? item.remark.trim() : undefined;
+    const standaloneGroup = item.standaloneGroup === true ? true : undefined;
     const subscriptionUserInfo = recordObject(item.subscriptionUserInfo);
     sources.push({
       id: item.id,
@@ -67,6 +72,8 @@ function sourceArray(value: unknown): SubscriptionSource[] | undefined {
       ...(typeof item.lastParsedContent === "string" ? { lastParsedContent: item.lastParsedContent } : {}),
       ...(typeof item.lastParsedTag === "string" ? { lastParsedTag: item.lastParsedTag } : {}),
       ...(typeof item.lastParsedNameTemplate === "string" ? { lastParsedNameTemplate: item.lastParsedNameTemplate } : {}),
+      ...(remark ? { remark } : {}),
+      ...(standaloneGroup ? { standaloneGroup } : {}),
       ...(typeof item.tag === "string" ? { tag: item.tag } : {}),
       ...(typeof item.nameTemplate === "string" ? { nameTemplate: item.nameTemplate } : {}),
       ...(typeof item.useProxyProviders === "boolean" ? { useProxyProviders: item.useProxyProviders } : {}),
@@ -108,7 +115,12 @@ function sameStringArray(a: string[], b: string[]): boolean {
 
 function hasMeaningfulConfig(state: ConfigState): boolean {
   return (
-    state.sources.some((source) => source.content.trim()) ||
+    state.sources.some(
+      (source) =>
+        Boolean(source.content.trim()) ||
+        Boolean(source.remark?.trim()) ||
+        source.standaloneGroup === true
+    ) ||
     state.nodes.length > 0 ||
     state.nodeNameFilter.enabled ||
     state.nodeNameFilter.excludeRegexes.length > 0 ||
@@ -198,9 +210,29 @@ function normalizeHandoffState(raw: unknown): Partial<ConfigState> | null {
   if (enabledProxyGroups) out.enabledProxyGroups = enabledProxyGroups;
   const hiddenProxyGroups = stringArray(raw.hiddenProxyGroups);
   if (hiddenProxyGroups) out.hiddenProxyGroups = hiddenProxyGroups;
+  const dialerProxyGroups = objectArray<ConfigState["dialerProxyGroups"][number]>(raw.dialerProxyGroups);
+  if (dialerProxyGroups) out.dialerProxyGroups = dialerProxyGroups;
+  if (isStringRecord(raw.proxyGroupNameOverrides)) out.proxyGroupNameOverrides = raw.proxyGroupNameOverrides;
   const ruleModel = normalizeRuleModelFromConfig(raw);
   const customProxyGroups = objectArray<ConfigState["customProxyGroups"][number]>(raw.customProxyGroups);
   if (customProxyGroups || ruleModel.customProxyGroups.length > 0) out.customProxyGroups = ruleModel.customProxyGroups;
+  if (out.sources) {
+    const synced = syncSourceProxyGroups({
+      sources: out.sources,
+      customProxyGroups: out.customProxyGroups ?? [],
+      reservedGroupNames: [
+        ...PROXY_GROUP_MODULES.map((module) =>
+          resolveProxyGroupModuleName(module, out.proxyGroupNameOverrides?.[module.id])
+        ),
+        ...(out.dialerProxyGroups ?? [])
+          .map((group) => (typeof group.name === "string" ? group.name.trim() : ""))
+          .filter(Boolean),
+      ],
+    });
+    if (out.customProxyGroups !== undefined || synced.customProxyGroups.length > 0) {
+      out.customProxyGroups = synced.customProxyGroups;
+    }
+  }
   if (isRecord(raw.proxyGroupAdvanced)) {
     out.proxyGroupAdvanced = raw.proxyGroupAdvanced as ConfigState["proxyGroupAdvanced"];
   }
@@ -220,9 +252,6 @@ function normalizeHandoffState(raw: unknown): Partial<ConfigState> | null {
   }
   const customRules = objectArray<ConfigState["customRules"][number]>(raw.customRules);
   if (customRules) out.customRules = customRules;
-  const dialerProxyGroups = objectArray<ConfigState["dialerProxyGroups"][number]>(raw.dialerProxyGroups);
-  if (dialerProxyGroups) out.dialerProxyGroups = dialerProxyGroups;
-  if (isStringRecord(raw.proxyGroupNameOverrides)) out.proxyGroupNameOverrides = raw.proxyGroupNameOverrides;
   const proxyGroupOrder = stringArray(raw.proxyGroupOrder);
   if (proxyGroupOrder) out.proxyGroupOrder = proxyGroupOrder;
   const ruleOrder = stringArray(raw.ruleOrder);

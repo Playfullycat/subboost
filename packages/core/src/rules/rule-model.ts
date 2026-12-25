@@ -169,6 +169,7 @@ function normalizeCustomProxyGroups(value: unknown): CustomProxyGroup[] {
   for (const rawGroup of value) {
     if (!isRecord(rawGroup)) continue;
     const id = toTrimmedString(rawGroup.id);
+    const sourceId = toTrimmedString(rawGroup.sourceId);
     const name = toTrimmedString(rawGroup.name);
     const emoji = toTrimmedString(rawGroup.emoji);
     const enabled = rawGroup.enabled === false ? false : undefined;
@@ -191,6 +192,7 @@ function normalizeCustomProxyGroups(value: unknown): CustomProxyGroup[] {
 
     groups.push({
       id,
+      ...(sourceId ? { sourceId } : {}),
       name,
       emoji,
       ...(enabled === false ? { enabled: false } : {}),

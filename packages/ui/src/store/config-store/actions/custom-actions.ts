@@ -1,15 +1,18 @@
-import type { BuiltinRuleEdits, CustomProxyGroup, CustomRule } from "@subboost/core/types/config";
+import type { CustomProxyGroup, CustomRule } from "@subboost/core/types/config";
 import {
   createCustomRuleId,
   ensureCustomRuleId,
 } from "@subboost/core/rules/custom-rule-utils";
-import { buildGeneratedRuleEntries, hasFullRuleOrderKeys, normalizePersistedRuleOrder } from "@subboost/core/generator/rules";
+import { buildGeneratedRuleEntries, hasFullRuleOrderKeys } from "@subboost/core/generator/rules";
 import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
+import { getSourceIdFromProxyGroup } from "@subboost/core/subscription/source-proxy-group";
 import type { ConfigActions } from "../definitions";
 import type { GetState, SetAndGenerateConfig, SetState } from "../store-types";
 import { getGeneratedPolicyTargetContext } from "../generated-policy-targets";
 import {
   compactBuiltinRuleEdits,
+  normalizeRuleOrderForState,
+  retargetBuiltinRuleEdits,
   ruleTargetMatchesContainer,
 } from "./proxy-group-rule-set-helpers";
 
@@ -24,49 +27,6 @@ type CustomActions = Pick<
   | "removeCustomProxyGroup"
   | "updateCustomProxyGroup"
 >;
-
-type NormalizeRuleOrderState = {
-  enabledProxyGroups: string[];
-  customProxyGroups: Parameters<typeof normalizePersistedRuleOrder>[0]["customProxyGroups"];
-  customRules: Parameters<typeof normalizePersistedRuleOrder>[0]["customRules"];
-  customRuleSets: Parameters<typeof normalizePersistedRuleOrder>[0]["customRuleSets"];
-  builtinRuleEdits: Parameters<typeof normalizePersistedRuleOrder>[0]["builtinRuleEdits"];
-  proxyGroupNameOverrides: Record<string, string>;
-  experimentalCnUseCnRuleSet: boolean;
-  cnIpNoResolve: boolean;
-  ruleOrder: string[];
-  generatedYaml?: string;
-};
-
-function normalizeRuleOrderForState(state: NormalizeRuleOrderState): string[] {
-  return normalizePersistedRuleOrder({
-    enabledModules: state.enabledProxyGroups,
-    customProxyGroups: state.customProxyGroups,
-    customRules: state.customRules,
-    customRuleSets: state.customRuleSets,
-    builtinRuleEdits: state.builtinRuleEdits,
-    proxyGroupNameOverrides: state.proxyGroupNameOverrides,
-    experimentalCnUseCnRuleSet: state.experimentalCnUseCnRuleSet,
-    cnIpNoResolve: state.cnIpNoResolve,
-    ruleOrder: state.ruleOrder,
-    ...getGeneratedPolicyTargetContext(state.generatedYaml),
-  });
-}
-
-function retargetBuiltinRuleEdits(edits: BuiltinRuleEdits, from: string, to: string): BuiltinRuleEdits {
-  if (!from || from === to) return edits;
-  let changed = false;
-  const next: BuiltinRuleEdits = {};
-  for (const [key, edit] of Object.entries(edits || {})) {
-    if (edit?.target === from) {
-      next[key] = { ...edit, target: to };
-      changed = true;
-    } else {
-      next[key] = edit;
-    }
-  }
-  return changed ? next : edits;
-}
 
 export function createCustomActions(
   _set: SetState,
@@ -187,6 +147,14 @@ export function createCustomActions(
       setAndGenerateConfig((state) => {
         const removedGroup = state.customProxyGroups.find((g) => g.id === id);
         if (!removedGroup) return state;
+        const boundSourceId = getSourceIdFromProxyGroup(removedGroup);
+        const nextSources = boundSourceId
+          ? state.sources.map((s) =>
+              s.id.trim() === boundSourceId && s.standaloneGroup
+                ? { ...s, standaloneGroup: false }
+                : s,
+            )
+          : state.sources;
         const nextCustomProxyGroups = state.customProxyGroups.filter(
           (g) => g.id !== id,
         );
@@ -200,18 +168,18 @@ export function createCustomActions(
         );
         const nextBuiltinRuleEdits = compactBuiltinRuleEdits(
           Object.fromEntries(
-            Object.entries(state.builtinRuleEdits || {}).map(([key, edit]) => {
-              if (!ruleTargetMatchesContainer(edit?.target, removedTarget, removedGroupName, state)) return [key, edit];
+            Object.entries(state.builtinRuleEdits).map(([key, edit]) => {
+              if (!ruleTargetMatchesContainer(edit.target, removedTarget, removedGroupName, state)) return [key, edit];
               const { target: _removedTarget, ...rest } = edit;
               return [key, rest];
             }),
           ),
         );
-        // 分组删除后监听绑定失去目标且无 UI 入口可清理，必须连带移除
         const nextGroupListeners = state.groupListeners.filter(
           (binding) => !(binding && binding.target && binding.target.kind === "custom" && binding.target.id === id),
         );
         return {
+          ...(boundSourceId ? { sources: nextSources } : {}),
           customProxyGroups: nextCustomProxyGroups,
           customRules: nextCustomRules,
           customRuleSets: nextCustomRuleSets,
@@ -233,6 +201,23 @@ export function createCustomActions(
     updateCustomProxyGroup: (id: string, group: Partial<CustomProxyGroup>) => {
       setAndGenerateConfig((state) => {
         const prevGroup = state.customProxyGroups.find((g) => g.id === id);
+        const boundSourceId = getSourceIdFromProxyGroup(prevGroup);
+        const nextSources =
+          prevGroup && boundSourceId && typeof group.name === "string"
+            ? (() => {
+                const emoji = (group.emoji ?? prevGroup.emoji).trim();
+                const rawName = group.name.trim();
+                const baseRemark =
+                  emoji && rawName.startsWith(emoji)
+                    ? rawName.slice(emoji.length).trim()
+                    : rawName;
+                return state.sources.map((s) =>
+                  s.id.trim() === boundSourceId
+                    ? { ...s, remark: baseRemark || undefined }
+                    : s,
+                );
+              })()
+            : state.sources;
         const prevName = typeof prevGroup?.name === "string" ? prevGroup.name : "";
         const nextName = typeof group.name === "string" ? group.name : prevName;
         const nextCustomRules =
@@ -260,6 +245,7 @@ export function createCustomActions(
           return next;
         });
         return {
+          ...(nextSources !== state.sources ? { sources: nextSources } : {}),
           customRules: nextCustomRules,
           customRuleSets: nextCustomRuleSets,
           builtinRuleEdits: nextBuiltinRuleEdits,

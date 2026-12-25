@@ -353,15 +353,20 @@ function parseCustomProxyGroups(value: unknown): { ok: true; value: CustomProxyG
     if (!strategy.ok) return strategy;
     const enabled = parseOptionalBoolean(item.enabled, "customProxyGroups.enabled");
     if (!enabled.ok) return enabled;
+    if (item.sourceId !== undefined && typeof item.sourceId !== "string") {
+      return invalid("customProxyGroups.sourceId 无效");
+    }
     if (item.memberSource !== undefined && item.memberSource !== "filtered-nodes") {
       return invalid("customProxyGroups.memberSource 无效");
     }
     if (item.includeInGroupMembers !== undefined && typeof item.includeInGroupMembers !== "boolean") {
       return invalid("customProxyGroups.includeInGroupMembers 必须是布尔值");
     }
+    const sourceId = typeof item.sourceId === "string" ? item.sourceId.trim() : "";
     const description = typeof item.description === "string" ? item.description.trim() : "";
     out.push({
       id: id.value,
+      ...(sourceId ? { sourceId } : {}),
       name: name.value,
       emoji: emoji.value,
       ...(enabled.value !== undefined ? { enabled: enabled.value } : {}),
