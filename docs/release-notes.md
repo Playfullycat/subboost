@@ -1,39 +1,35 @@
-# SubBoost v2.20.0
+# SubBoost v2.21.0
 
-基于上游 [SubBoost/subboost](https://github.com/SubBoost/subboost) v2.12.0 的分支版本。本版本参考并吸纳了 [G1oow/SubBoost-Worker-Lite](https://github.com/G1oow/SubBoost-Worker-Lite)（AGPL-3.0-only）的视觉设计语言、静态拓扑背景素材与微动效交互细节，全面升级深浅双主题界面与仪表板体验。
+基于上游 [SubBoost/subboost](https://github.com/SubBoost/subboost) v2.12.0 的分支版本。本版本在配置生成器的节点导入环节新增了 DIY 自定义协议节点编辑器、导入源行内可编辑备注，以及单订阅独立成组与跨分流组直选能力。
 
 ## 中文
 
-### 界面质感与动效升级
+### DIY 协议节点编辑器
 
-- **双主题卡片描边、高光与主色激活胶囊。** 为深色与浅色主题补充细腻的卡片描边、顶部内高光与分层阴影，将分段胶囊激活态升级为带品牌主色混入的高亮胶囊，并统一状态提示条语义令牌。
-- **可选全站拓扑流动背景。** 新增深浅两套静态拓扑 SVG 背景与顶栏一键开关（自动持久化并支持首屏无闪烁注入），在系统开启减弱动效时自动静止。
-- **独立轻量微动效层。** 新增 `SpotlightCard` 桌面悬停微光卡片、`GrowBar` 平滑占比条、`SegmentedControl` 滑动胶囊、`LoadingButton` 与 `DisclosureChevron`，全部采用无回弹过冲的平滑过渡并遵循 `prefers-reduced-motion`。
-- **顶栏滑动胶囊与移动端底栏精修。** 桌面端主导航接入共享滑动胶囊，移动端底部导航增加顶部激活指示条与安全区留白。
+- **内置 8 套自定义与前沿协议预设。** 添加输入源菜单新增 **DIY 协议节点** 入口，内置 `mieru`、`masque`、`sudoku`、`trusttunnel`、`wireguard`、`snell`、`ssh` 协议模板与纯自定义协议名模式，覆盖 Mihomo 常见与新型协议。
+- **结构化表单与扩展 YAML 透传。** 提供必填参数校验、多类型结构化字段、任意附加 YAML 键值透传以及实时单节点 YAML 预览。
+- **标准 YAML 源无损多节点增删改。** 底层复用标准 `yaml` 输入源存储，无需改动数据库表结构即可在同一源内新增、切换编辑与删除多个自定义协议节点，并完整保留未知扩展字段与刷新后二次回填体验。
 
-### 我的订阅仪表板与分享弹窗升级
+### 导入源行内备注与独立成组
 
-- **状态 Hero 卡片与一键全部刷新。** `/dashboard` 顶部新增运行状态 Hero 卡片，集中展示订阅总数、总节点数、最近更新时间和自动更新数量，并支持一键批量刷新全部订阅。
-- **节点协议分布与订阅健康双栏视图。** 订阅摘要接口在现有解密流程内聚合输出 `protocolCounts`（零额外数据库查询），仪表板以双栏卡片展示各协议节点占比条与订阅健康状态。
-- **订阅分享二维码弹窗与 PNG 导出。** 升级二维码弹窗为完整分享面板，包含白底圆角二维码框、可全选等宽链接框、凭据安全警示条，以及「保存二维码 PNG」「打开链接」「复制链接」三联按钮。
-- **全视口响应式优化。** 优化平板与窄屏下订阅列表行的分层布局，避免操作按钮挤压订阅名称与链接。
+- **行内点击编辑源备注。** 快捷模式、高级模式与源编辑弹窗均支持点击标题直接编辑源备注。备注与节点命名前缀标签完全独立，修改备注不会给节点名拼接前缀，也不会触发远程订阅重新拉取。
+- **单源一键独立成组。** 每个导入源均新增 **独立成组** 复选框，支持多个订阅源同时各自成组。默认使用 `select` 策略并将该源节点排在 `DIRECT` 与 `REJECT` 之前，开启 `proxy-providers` 时自动绑定对应 `url_<safeId>` 提供者。
+- **全局分流组直选与自动同步清理。** 独立分组可在 **分流代理组** 中自由切换为自动测速或故障转移策略，并可在 `节点选择`、内置业务分流模块、其他自定义分组、规则目标选择器与中转代理组中直接选用。修改源备注会自动同步分组名与引用，取消勾选或删除源会自动清理分组及孤立引用。
 
-升级步骤：运行 `docker compose pull && docker compose up -d`，数据不受影响。
+升级时运行 `docker compose pull && docker compose up -d`，已有数据不受影响。
 
 ## English
 
-### Theme polish, topology background, and motion layer
+### DIY protocol node builder
 
-- **Refined dark and light surfaces.** Added card borders, inner top highlights, layered elevation shadows, semantic status note tokens, and primary-tinted active segmented pills across both dark and light themes.
-- **Toggleable topology background.** Added dark and light static topology SVG backgrounds with a header toggle, persisted preference, and pre-paint init script to prevent theme or background flash.
-- **Reusable motion primitives.** Introduced `SpotlightCard`, `GrowBar`, `SegmentedControl`, `LoadingButton`, and `DisclosureChevron` backed by smooth zero-overshoot tween transitions and `prefers-reduced-motion` support.
-- **Navigation polish.** Upgraded desktop navigation with a shared sliding active pill and added a top active bar indicator and safe-area padding to the mobile bottom navigation bar.
+- **Eight built-in protocol presets.** Added a **DIY Protocol Node** entry to the add-source menu with presets for `mieru`, `masque`, `sudoku`, `trusttunnel`, `wireguard`, `snell`, `ssh`, and a blank custom `type` mode.
+- **Structured fields with extra YAML passthrough.** Added required-field validation, typed controls for strings, numbers, booleans, and nested YAML blocks, arbitrary extra YAML field passthrough, and a live single-node YAML preview.
+- **Lossless multi-node editing on standard YAML sources.** Stored DIY protocol nodes directly inside standard `yaml` sources with zero database schema changes, preserving unknown fields across create, edit, delete, and saved-subscription reload cycles.
 
-### Dashboard overview and QR share dialog
+### Inline source remarks and standalone proxy groups
 
-- **Status Hero Card with batch refresh.** Added a top dashboard Hero card summarizing overall health, active subscriptions, total nodes, latest update timestamp, and a one-click Refresh All action.
-- **Protocol distribution and subscription health insights.** Extended subscription summary serialization with `protocolCounts` (computed in-memory with zero extra database queries) to power protocol breakdown bars and subscription health rows on `/dashboard`.
-- **Upgraded QR share dialog and PNG export.** Added a rounded white QR frame, selectable monospace URL box, credential security notice, and Save PNG, Open Link, and Copy Link actions.
-- **Responsive tablet and mobile layout.** Adjusted subscription row breakpoints below `xl` so subscription titles, URLs, and all action buttons stay cleanly aligned across desktop, tablet, and mobile viewports.
+- **Click-to-edit source remarks.** Replaced static source headers in Quick Mode, Advanced Mode, and the source editor dialog with an inline editable remark field. Remarks stay decoupled from node `tag` prefixes, so renaming a source never mutates imported node names or refetches remote URLs.
+- **Per-source standalone proxy groups.** Added an independent standalone group checkbox on every source card so multiple sources can each form their own proxy group at the same time. Source groups default to `select` with the source's own nodes listed ahead of `DIRECT` and `REJECT`, and scope `use` to the matching `url_<safeId>` provider when `proxy-providers` is enabled.
+- **Cross-group selection and automatic cleanup.** Standalone source groups appear in custom proxy group settings for strategy switching and are selectable across global node selection, built-in routing groups, custom groups, rule target menus, and dialer relay groups. Renaming a remark updates the group and its references automatically, while unchecking the toggle or removing the source cleans up orphan references.
 
-Upgrade steps: run `docker compose pull && docker compose up -d`. Existing data is preserved.
+To upgrade, run `docker compose pull && docker compose up -d`. Existing data is preserved.
