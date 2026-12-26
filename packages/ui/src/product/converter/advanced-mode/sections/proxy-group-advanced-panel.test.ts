@@ -252,6 +252,41 @@ describe("ProxyGroupAdvancedPanel", () => {
     expect(html).toContain("暂无已启用成员");
   });
 
+  it("displays trimmed source remark first and preserves original 1-based order when earlier sources have no nodes", () => {
+    mocks.store = {
+      ...mocks.store,
+      nodes: [
+        withNodeSourceId(node("YAML Node"), "yaml-2"),
+        withNodeSourceId(node("HK Node"), "url-3"),
+      ],
+      sources: [
+        { id: "empty-url", type: "url" },
+        { id: "yaml-2", type: "yaml" },
+        { id: "url-3", type: "url", remark: " 香港专线 ", tag: "Legacy Tag", lastParsedTag: "Parsed Tag" },
+      ],
+      enabledProxyGroups: ["auto"],
+      customProxyGroups: [],
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(ProxyGroupAdvancedPanel, {
+        target: { kind: "module", id: "auto", name: "Missing Generated Group" },
+        advanced: {},
+        onChange: vi.fn(),
+        rulesCount: 0,
+        rulesContent: React.createElement("div", null, "rules-content"),
+      }),
+    );
+
+    expect(html).toContain("#2 YAML 配置");
+    expect(html).not.toContain("#1 YAML 配置");
+    expect(html).toContain("香港专线");
+    expect(html).not.toContain(" 香港专线 ");
+    expect(html).not.toContain("Legacy Tag");
+    expect(html).not.toContain("Parsed Tag");
+    expect(html).not.toContain("#3 订阅链接");
+  });
+
   it("previews enabled members for a disabled built-in proxy group", () => {
     mocks.store = {
       ...mocks.store,

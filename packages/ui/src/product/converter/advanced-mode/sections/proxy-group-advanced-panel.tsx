@@ -24,6 +24,7 @@ import type {
   ProxyGroupMemberRef,
 } from "@subboost/core/types/config";
 import type { ParsedNode } from "@subboost/core/types/node";
+import { buildSourceDisplayLabel } from "@subboost/ui/product/converter/source-display-label";
 import { useConfigStore } from "@subboost/ui/store/config-store";
 import {
   buildAddAllMembersPatch,
@@ -320,12 +321,19 @@ export function ProxyGroupAdvancedPanel({
     for (const node of activeNodes) {
       for (const id of getNodeSourceIds(node)) sourceIdsInNodes.add(id);
     }
-    return sources
-      .filter((source) => sourceIdsInNodes.has(source.id))
-      .map((source, index) => ({
-        id: source.id,
-        label: source.tag?.trim() || source.lastParsedTag?.trim() || `#${index + 1} ${source.type === "url" ? "订阅链接" : source.type === "yaml" ? "YAML 配置" : "节点链接"}`,
-      }));
+    return sources.flatMap((source, index) => {
+      if (!sourceIdsInNodes.has(source.id)) return [];
+      const customTag = source.tag?.trim() || source.lastParsedTag?.trim() || "";
+      const label = buildSourceDisplayLabel({
+        typeLabel: source.type === "url" ? "订阅链接" : source.type === "yaml" ? "YAML 配置" : "节点链接",
+        remark: source.remark,
+        tag: customTag,
+        order: index + 1,
+        total: customTag ? 1 : Math.max(2, sources.length),
+        orderPlacement: "prefix",
+      });
+      return [{ id: source.id, label }];
+    });
   }, [activeNodes, sources]);
 
   const moveMember = React.useCallback(
