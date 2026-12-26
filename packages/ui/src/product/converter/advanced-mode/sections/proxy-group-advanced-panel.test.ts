@@ -56,6 +56,7 @@ import {
   insertMemberAfterProtected,
   memberKindLabel,
   memberLabel,
+  mergeVisibleSourceOrder,
   normalizeList,
   ProxyGroupAdvancedPanel,
   toggleValue,
@@ -394,5 +395,83 @@ describe("ProxyGroupAdvancedPanel", () => {
       { kind: "node", name: "Old" },
     ]);
     expect(insertMemberAfterProtected(resolved, { kind: "node", name: "Old" })).toEqual(existing);
+  });
+
+  it("merges visible source order while keeping hidden slots and deduplicating", () => {
+    expect(mergeVisibleSourceOrder(undefined, ["s3", "s1"], ["s1", "s2", "s3", "s4"])).toEqual([
+      "s3",
+      "s2",
+      "s1",
+      "s4",
+    ]);
+    expect(
+      mergeVisibleSourceOrder(["s4", " s2 ", "s1", "s2"], ["s1", " s4 "], ["s1", "s2", "s3", "s4"]),
+    ).toEqual(["s1", "s2", "s4", "s3"]);
+    expect(mergeVisibleSourceOrder(["s1", "s2"], ["s2", "s1", "s2", "extra"], ["s1", "s2"])).toEqual([
+      "s2",
+      "s1",
+      "extra",
+    ]);
+  });
+
+  it("orders source options by sourceOrder and includes standalone source proxy groups", () => {
+    mocks.store = {
+      ...mocks.store,
+      nodes: [withNodeSourceId(node("US Source"), "source-a")],
+      sources: [
+        { id: "source-a", type: "url", tag: "Source Alpha" },
+        { id: "source-provider", type: "url", tag: "Provider Feed" },
+        { id: "source-disabled", type: "yaml", tag: "Disabled Feed" },
+      ],
+      customProxyGroups: [
+        { id: "media", name: "Media", emoji: "", groupType: "select" },
+        { id: "source-group:source-provider", name: "Provider Group", emoji: "", groupType: "select", sourceId: "source-provider" },
+        { id: "source-group:source-disabled", name: "Disabled Group", emoji: "", groupType: "select", sourceId: "source-disabled", enabled: false },
+      ],
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(ProxyGroupAdvancedPanel, {
+        target: { kind: "custom", id: "media", name: "Media" },
+        advanced: { sourceOrder: ["source-provider", "source-a"] },
+        onChange: vi.fn(),
+        rulesCount: 0,
+        rulesContent: null,
+      }),
+    );
+
+    const providerIndex = html.indexOf('data-source-option="source-provider"');
+    const alphaIndex = html.indexOf('data-source-option="source-a"');
+    expect(providerIndex).toBeGreaterThan(-1);
+    expect(alphaIndex).toBeGreaterThan(providerIndex);
+    expect(html).not.toContain('data-source-option="source-disabled"');
+    expect(html).not.toContain('role="listitem" data-source-option');
+    expect(html).toContain("不选择表示匹配所有导入源 · 拖动可调整源排序");
+    expect(html).toContain('aria-label="上移导入源 Provider Feed"');
+    expect(html).toContain('aria-label="下移导入源 Source Alpha"');
+  });
+
+  it("disables source drag and omits move buttons when only one source option matches", () => {
+    mocks.store = {
+      ...mocks.store,
+      nodes: [withNodeSourceId(node("US Source"), "source-a")],
+      sources: [{ id: "source-a", type: "url", tag: "Only Source" }],
+      customProxyGroups: [{ id: "media", name: "Media", emoji: "", groupType: "select" }],
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(ProxyGroupAdvancedPanel, {
+        target: { kind: "custom", id: "media", name: "Media" },
+        advanced: {},
+        onChange: vi.fn(),
+        rulesCount: 0,
+        rulesContent: null,
+      }),
+    );
+
+    expect(html).toContain('data-source-option="source-a"');
+    expect(html).toContain('draggable="false"');
+    expect(html).not.toContain("上移导入源");
+    expect(html).not.toContain("下移导入源");
   });
 });

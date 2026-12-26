@@ -578,4 +578,42 @@ describe("subscription config utils", () => {
     expect(buildGenerateOptionsFromConfig({}, { nodes: [node()] })).not.toHaveProperty("groupListeners");
   });
 
+  it("round-trips normalized sourceOrder in proxyGroupAdvanced and customProxyGroups", () => {
+    const options = buildGenerateOptionsFromConfig(
+      {
+        customProxyGroups: [
+          {
+            id: "media",
+            name: "Media",
+            emoji: "",
+            groupType: "select",
+            advanced: {
+              sourceIds: ["src-a", "src-b"],
+              sourceOrder: [" src-b ", "src-a", "src-b", ""],
+            },
+          },
+        ],
+        proxyGroupAdvanced: {
+          select: {
+            sourceOrder: [" src-c ", "src-a", "src-c", 123],
+          },
+          ai: {
+            sourceOrder: [" ", 42],
+          },
+        },
+      },
+      { nodes: [node()] },
+    );
+
+    expect(options.customProxyGroups?.[0].advanced).toEqual({
+      sourceIds: ["src-a", "src-b"],
+      sourceOrder: ["src-b", "src-a"],
+    });
+    expect(options.proxyGroupAdvanced).toEqual({
+      select: {
+        sourceOrder: ["src-c", "src-a"],
+      },
+    });
+  });
+
 });

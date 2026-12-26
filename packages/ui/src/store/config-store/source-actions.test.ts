@@ -157,6 +157,96 @@ describe("createSourceActions", () => {
     });
   });
 
+  it("cleans sourceIds and sourceOrder and regenerates YAML when setSources removes a source", async () => {
+    const { initialState } = await import("./definitions");
+    const { computeGeneratedYamlResult } = await import("./generated-yaml");
+    const { createSourceActions } = await import("./source-actions");
+    let state = {
+      ...structuredClone(initialState),
+      sources: [
+        source({ id: "s1", type: "url", content: "https://one.example/sub" }),
+        source({ id: "s2", type: "url", content: "https://two.example/sub" }),
+        source({ id: "s3", type: "yaml", content: "proxies: []" }),
+      ],
+      nodes: [
+        node("Node S1", { _sourceIds: ["s1"], _originName: "Node S1" }),
+        node("Node S2", { _sourceIds: ["s2"], _originName: "Node S2" }),
+        node("Node S3", { _sourceIds: ["s3"], _originName: "Node S3" }),
+      ],
+      proxyGroupAdvanced: {
+        select: { sourceIds: ["s1", "s2", "s3"], sourceOrder: ["s3", "s1", "s2"] },
+        ai: { sourceIds: ["s1"] },
+      },
+      customProxyGroups: [
+        {
+          id: "custom-mixed",
+          name: "🧩 混合组",
+          emoji: "🧩",
+          groupType: "select" as const,
+          advanced: { sourceIds: ["s1", "s2"], sourceOrder: ["s1", "s2"] },
+        },
+        {
+          id: "custom-only-s1",
+          name: "🧩 仅S1",
+          emoji: "🧩",
+          groupType: "select" as const,
+          advanced: { sourceOrder: ["s1"] },
+        },
+      ],
+    } as any;
+
+    let generateCalls = 0;
+    const set = (partial: any) => {
+      const patch = typeof partial === "function" ? partial(state) : partial;
+      if (patch && patch !== state) state = { ...state, ...patch };
+    };
+    const setAndGenerateConfig = (updater: any) => {
+      generateCalls += 1;
+      const patch = updater(state);
+      const next = { ...state, ...patch };
+      const { yaml, error } = computeGeneratedYamlResult(next);
+      state = { ...next, generatedYaml: yaml, generatedYamlError: error };
+    };
+    const actions = createSourceActions(set, () => state, setAndGenerateConfig);
+
+    actions.setSources([
+      source({ id: "s2", type: "url", content: "https://two.example/sub" }),
+      source({ id: "s3", type: "yaml", content: "proxies: []" }),
+    ]);
+
+    expect(generateCalls).toBe(1);
+    expect(state.proxyGroupAdvanced).toEqual({
+      select: { sourceIds: ["s2", "s3"], sourceOrder: ["s3", "s2"] },
+    });
+    expect(state.customProxyGroups).toEqual([
+      {
+        id: "custom-mixed",
+        name: "🧩 混合组",
+        emoji: "🧩",
+        groupType: "select",
+        advanced: { sourceIds: ["s2"], sourceOrder: ["s2"] },
+      },
+      {
+        id: "custom-only-s1",
+        name: "🧩 仅S1",
+        emoji: "🧩",
+        groupType: "select",
+      },
+    ]);
+    expect(state.generatedYamlError).toBeNull();
+    expect(state.generatedYaml).not.toContain("Node S1");
+    expect(state.generatedYaml).toContain("Node S2");
+    expect(state.generatedYaml).toContain("Node S3");
+    const proxyGroupsStart = state.generatedYaml.indexOf("proxy-groups:");
+    const proxyGroupsYaml = state.generatedYaml.slice(proxyGroupsStart);
+    expect(proxyGroupsStart).toBeGreaterThan(-1);
+    expect(proxyGroupsYaml.indexOf("Node S3")).toBeGreaterThan(-1);
+    expect(proxyGroupsYaml.indexOf("Node S2")).toBeGreaterThan(-1);
+    expect(proxyGroupsYaml.indexOf("Node S3")).toBeLessThan(
+      proxyGroupsYaml.indexOf("Node S2")
+    );
+  });
+
   it("parses pasted content, deduplicates existing nodes, and respects deleted origins", () => {
     mocks.parseSubscription.mockReturnValueOnce(
       parseResult(

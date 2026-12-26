@@ -203,7 +203,9 @@ describe("ProxyGroupAdvancedPanel interactions", () => {
     const regionButtons = elements.filter(
       (element) => element.type === "button" && typeof element.props["aria-pressed"] === "boolean",
     );
-    const includedRows = elements.filter((element) => element.props.draggable);
+    const includedRows = elements.filter(
+      (element) => element.props.role === "listitem" && element.props.draggable,
+    );
     const excludeButton = elements.find((element) => element.type === "button" && element.props.title === "排除");
     const enableButton = elements.find((element) => element.type === "button" && element.props.title === "REJECT");
 
@@ -247,7 +249,9 @@ describe("ProxyGroupAdvancedPanel interactions", () => {
       rulesCount: 0,
       rulesContent: null,
     });
-    let includedRows = flattenElements(tree).filter((element) => element.props.draggable);
+    let includedRows = flattenElements(tree).filter(
+      (element) => element.props.role === "listitem" && element.props.draggable,
+    );
 
     includedRows[0].props.onDrop();
     expect(onChange).not.toHaveBeenCalled();
@@ -263,7 +267,27 @@ describe("ProxyGroupAdvancedPanel interactions", () => {
       rulesCount: 0,
       rulesContent: null,
     });
-    includedRows = flattenElements(tree).filter((element) => element.props.draggable);
+    includedRows = flattenElements(tree).filter(
+      (element) => element.props.role === "listitem" && element.props.draggable,
+    );
+
+    includedRows[0].props.onDrop();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(mocks.stateSetters[0]).toHaveBeenCalledWith(null);
+
+    vi.clearAllMocks();
+    mocks.stateSetters = [];
+    mocks.draggingKey = "source:source-a";
+    tree = ProxyGroupAdvancedPanel({
+      target: { kind: "custom", id: "media", name: "Media" },
+      advanced: {},
+      onChange,
+      rulesCount: 0,
+      rulesContent: null,
+    });
+    includedRows = flattenElements(tree).filter(
+      (element) => element.props.role === "listitem" && element.props.draggable,
+    );
 
     includedRows[0].props.onDrop();
     expect(onChange).not.toHaveBeenCalled();
@@ -393,12 +417,176 @@ describe("ProxyGroupAdvancedPanel interactions", () => {
     });
   });
 
+  it("reorders sources via drag and preserves hidden sources while updating memberOrder", () => {
+    mocks.store.nodes = [
+      withNodeSourceId(node("US Source"), "source-a"),
+      withNodeSourceId(node("Filtered JP"), "source-b"),
+    ];
+    mocks.store.nodeNameFilter = {
+      enabled: true,
+      excludeRegexes: ["Filtered JP"],
+    };
+    mocks.store.sources = [
+      { id: "source-a", type: "url", tag: "Alpha" },
+      { id: "source-hidden", type: "nodes", tag: "Hidden" },
+      { id: "source-b", type: "yaml", tag: "Beta" },
+      { id: "source-c", type: "url", tag: "Provider" },
+    ];
+    mocks.store.customProxyGroups = [
+      { id: "media", name: "Media", emoji: "", groupType: "select" },
+      { id: "source-group:source-a", name: "Alpha Group", emoji: "", groupType: "select", sourceId: "source-a" },
+      { id: "source-group:source-c", name: "Provider Group", emoji: "", groupType: "select", sourceId: "source-c" },
+    ];
+
+    mocks.draggingKey = "source:source-c";
+    const onChange = vi.fn();
+    const tree = ProxyGroupAdvancedPanel({
+      target: { kind: "custom", id: "media", name: "Media" },
+      advanced: {
+        memberOrder: [
+          { kind: "direct" },
+          { kind: "custom", id: "source-group:source-a" },
+          { kind: "custom", id: "source-group:source-c" },
+          { kind: "node", name: "US Source" },
+          { kind: "node", name: "Filtered JP" },
+        ],
+      },
+      onChange,
+      rulesCount: 0,
+      rulesContent: null,
+    });
+    const elements = flattenElements(tree);
+    const sourceRows = elements.filter((element) => element.props["data-source-option"]);
+    expect(sourceRows.map((row) => row.props["data-source-option"])).toEqual(["source-a", "source-c"]);
+
+    const preventDefault = vi.fn();
+    sourceRows[1].props.onDragStart();
+    sourceRows[0].props.onDragOver({ preventDefault });
+    sourceRows[0].props.onDrop();
+    sourceRows[1].props.onDragEnd();
+
+    expect(mocks.stateSetters[0]).toHaveBeenCalledWith("source:source-c");
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(mocks.stateSetters[0]).toHaveBeenCalledWith(null);
+    expect(onChange).toHaveBeenCalledWith({
+      sourceOrder: ["source-c", "source-hidden", "source-b", "source-a"],
+      memberOrder: [
+        { kind: "direct" },
+        { kind: "custom", id: "source-group:source-c" },
+        { kind: "custom", id: "source-group:source-a" },
+        { kind: "node", name: "Filtered JP" },
+        { kind: "node", name: "US Source" },
+      ],
+    });
+  });
+
+  it("updates only sourceOrder on drag when memberOrder is empty and ignores no-op source drops", () => {
+    const onChange = vi.fn();
+    mocks.draggingKey = "source:source-b";
+    let tree = ProxyGroupAdvancedPanel({
+      target: { kind: "custom", id: "media", name: "Media" },
+      advanced: {},
+      onChange,
+      rulesCount: 0,
+      rulesContent: null,
+    });
+    let sourceRows = flattenElements(tree).filter((element) => element.props["data-source-option"]);
+    sourceRows[0].props.onDrop();
+    expect(onChange).toHaveBeenCalledWith({ sourceOrder: ["source-b", "source-a"] });
+
+    for (const key of [null, "source:source-a", "node:US Source", "source:missing"]) {
+      vi.clearAllMocks();
+      mocks.stateSetters = [];
+      mocks.draggingKey = key;
+      tree = ProxyGroupAdvancedPanel({
+        target: { kind: "custom", id: "media", name: "Media" },
+        advanced: {},
+        onChange,
+        rulesCount: 0,
+        rulesContent: null,
+      });
+      sourceRows = flattenElements(tree).filter((element) => element.props["data-source-option"]);
+      sourceRows[0].props.onDrop();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(mocks.stateSetters[0]).toHaveBeenCalledWith(null);
+    }
+  });
+
+  it("reorders sources with move-up and move-down buttons and respects sourceOrder order", () => {
+    mocks.store.sources = [
+      { id: "source-a", type: "url", tag: "Alpha" },
+      { id: "source-b", type: "yaml", tag: "Beta" },
+      { id: "source-c", type: "url", tag: "Gamma" },
+    ];
+    mocks.store.nodes = [
+      withNodeSourceId(node("US Source"), "source-a"),
+      withNodeSourceId(node("Japan Source"), "source-b"),
+      withNodeSourceId(node("SG Source"), "source-c"),
+    ];
+    const onChange = vi.fn();
+    const tree = ProxyGroupAdvancedPanel({
+      target: { kind: "custom", id: "media", name: "Media" },
+      advanced: {
+        sourceOrder: ["source-c", "source-a", "source-b"],
+        memberOrder: [
+          { kind: "node", name: "SG Source" },
+          { kind: "node", name: "US Source" },
+          { kind: "node", name: "Japan Source" },
+        ],
+      },
+      onChange,
+      rulesCount: 0,
+      rulesContent: null,
+    });
+    const elements = flattenElements(tree);
+    const sourceRows = elements.filter((element) => element.props["data-source-option"]);
+    expect(sourceRows.map((row) => row.props["data-source-option"])).toEqual([
+      "source-c",
+      "source-a",
+      "source-b",
+    ]);
+
+    const moveUpButtons = elements.filter(
+      (element) => element.type === "button" && element.props.title === "上移导入源",
+    );
+    const moveDownButtons = elements.filter(
+      (element) => element.type === "button" && element.props.title === "下移导入源",
+    );
+    expect(moveUpButtons.map((button) => button.props.disabled)).toEqual([true, false, false]);
+    expect(moveDownButtons.map((button) => button.props.disabled)).toEqual([false, false, true]);
+
+    moveUpButtons[0].props.onClick();
+    moveDownButtons[2].props.onClick();
+    expect(onChange).not.toHaveBeenCalled();
+
+    moveUpButtons[1].props.onClick();
+    expect(onChange).toHaveBeenLastCalledWith({
+      sourceOrder: ["source-a", "source-c", "source-b"],
+      memberOrder: [
+        { kind: "node", name: "US Source" },
+        { kind: "node", name: "SG Source" },
+        { kind: "node", name: "Japan Source" },
+      ],
+    });
+
+    moveDownButtons[1].props.onClick();
+    expect(onChange).toHaveBeenLastCalledWith({
+      sourceOrder: ["source-c", "source-b", "source-a"],
+      memberOrder: [
+        { kind: "node", name: "SG Source" },
+        { kind: "node", name: "Japan Source" },
+        { kind: "node", name: "US Source" },
+      ],
+    });
+  });
+
   it("restores only member overrides after confirmation", async () => {
     const onChange = vi.fn();
     const tree = ProxyGroupAdvancedPanel({
       target: { kind: "custom", id: "media", name: "Media" },
       advanced: {
         sourceIds: ["source-a"],
+        sourceOrder: ["source-b", "source-a"],
         includeRegex: "Source",
         extraMembers: [{ kind: "node", name: "Extra Node" }],
         excludedMembers: [{ kind: "reject" }],

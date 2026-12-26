@@ -426,4 +426,209 @@ describe("syncStoreWithSources", () => {
     expect(result.patch.proxyGroupAdvanced).toBe(state.proxyGroupAdvanced);
     expect(result.patch.dialerProxyGroups).toBe(state.dialerProxyGroups);
   });
+
+  it("cleans orphan sourceIds and sourceOrder when deleting a non-standalone source", () => {
+    const state = buildState({
+      sources: [src({ id: "s1" }), src({ id: "s2" })],
+      proxyGroupAdvanced: {
+        select: { sourceIds: ["s1"] },
+        auto: { sourceOrder: ["s1"] },
+        ai: { sourceIds: ["s1", "s2"], sourceOrder: ["s1", "s2"], includeRegex: "US" },
+        youtube: { sourceIds: ["s2"], sourceOrder: ["s2"] },
+      },
+      customProxyGroups: [
+        {
+          id: "only-source-ids",
+          name: "🧩 仅来源筛选",
+          emoji: "🧩",
+          groupType: "select",
+          advanced: { sourceIds: ["s1"] },
+        },
+        {
+          id: "only-source-order",
+          name: "🧩 仅来源排序",
+          emoji: "🧩",
+          groupType: "select",
+          advanced: { sourceOrder: ["s1"] },
+        },
+        {
+          id: "mixed-source-refs",
+          name: "🧩 混合来源配置",
+          emoji: "🧩",
+          groupType: "select",
+          advanced: { sourceIds: ["s1", "s2"], sourceOrder: ["s2", "s1"], includeRegex: "HK" },
+        },
+        {
+          id: "unaffected",
+          name: "🧩 不受影响",
+          emoji: "🧩",
+          groupType: "select",
+          advanced: { sourceIds: ["s2"], sourceOrder: ["s2"] },
+        },
+      ],
+    });
+
+    const nextSources = [src({ id: "s2" })];
+    const result = syncStoreWithSources(state, nextSources);
+
+    expect(result.changedGroups).toBe(true);
+    expect(result.patch.sources).toBe(nextSources);
+    expect(result.patch.proxyGroupAdvanced).toEqual({
+      ai: { sourceIds: ["s2"], sourceOrder: ["s2"], includeRegex: "US" },
+      youtube: { sourceIds: ["s2"], sourceOrder: ["s2"] },
+    });
+    expect(result.patch.proxyGroupAdvanced?.youtube).toBe(state.proxyGroupAdvanced.youtube);
+    expect(result.patch.customProxyGroups).toEqual([
+      {
+        id: "only-source-ids",
+        name: "🧩 仅来源筛选",
+        emoji: "🧩",
+        groupType: "select",
+      },
+      {
+        id: "only-source-order",
+        name: "🧩 仅来源排序",
+        emoji: "🧩",
+        groupType: "select",
+      },
+      {
+        id: "mixed-source-refs",
+        name: "🧩 混合来源配置",
+        emoji: "🧩",
+        groupType: "select",
+        advanced: { sourceIds: ["s2"], sourceOrder: ["s2"], includeRegex: "HK" },
+      },
+      {
+        id: "unaffected",
+        name: "🧩 不受影响",
+        emoji: "🧩",
+        groupType: "select",
+        advanced: { sourceIds: ["s2"], sourceOrder: ["s2"] },
+      },
+    ]);
+    expect(result.patch.customProxyGroups?.[3]).toBe(state.customProxyGroups[3]);
+  });
+
+  it("patches only the changed collection or keeps the fast path when deleting an unused non-standalone source", () => {
+    const unusedState = buildState({
+      sources: [src({ id: "s1" }), src({ id: "s2" })],
+      proxyGroupAdvanced: { ai: { sourceIds: ["s2"], sourceOrder: ["s2"] } },
+      customProxyGroups: [
+        {
+          id: "g1",
+          name: "🧩 组",
+          emoji: "🧩",
+          groupType: "select",
+          advanced: { sourceIds: ["s2"], sourceOrder: ["s2"] },
+        },
+      ],
+    });
+    const nextSources = [src({ id: "s2" })];
+    expect(syncStoreWithSources(unusedState, nextSources)).toEqual({
+      changedGroups: false,
+      patch: { sources: nextSources },
+    });
+
+    const mapOnlyState = buildState({
+      sources: [src({ id: "s1" }), src({ id: "s2" })],
+      proxyGroupAdvanced: { ai: { sourceIds: ["s1"] } },
+      customProxyGroups: [
+        { id: "g1", name: "🧩 组", emoji: "🧩", groupType: "select", advanced: { sourceIds: ["s2"] } },
+      ],
+    });
+    const mapOnlyResult = syncStoreWithSources(mapOnlyState, nextSources);
+    expect(mapOnlyResult).toEqual({
+      changedGroups: true,
+      patch: { sources: nextSources, proxyGroupAdvanced: {} },
+    });
+    expect("customProxyGroups" in mapOnlyResult.patch).toBe(false);
+
+    const groupOnlyState = buildState({
+      sources: [src({ id: "s1" }), src({ id: "s2" })],
+      proxyGroupAdvanced: { ai: { sourceIds: ["s2"] } },
+      customProxyGroups: [
+        { id: "g1", name: "🧩 组", emoji: "🧩", groupType: "select", advanced: { sourceOrder: ["s1"] } },
+      ],
+    });
+    const groupOnlyResult = syncStoreWithSources(groupOnlyState, nextSources);
+    expect(groupOnlyResult).toEqual({
+      changedGroups: true,
+      patch: {
+        sources: nextSources,
+        customProxyGroups: [{ id: "g1", name: "🧩 组", emoji: "🧩", groupType: "select" }],
+      },
+    });
+    expect("proxyGroupAdvanced" in groupOnlyResult.patch).toBe(false);
+  });
+
+  it("cleans sourceIds and sourceOrder when standalone groups also change during deletion", () => {
+    const standaloneState = buildState({
+      sources: [
+        src({ id: "s1", standaloneGroup: true }),
+        src({ id: "s2", standaloneGroup: true }),
+      ],
+      customProxyGroups: [
+        { id: "source-group:s1", sourceId: "s1", name: "📦 订阅链接 #1", emoji: "📦", groupType: "select" },
+        { id: "source-group:s2", sourceId: "s2", name: "📦 订阅链接 #2", emoji: "📦", groupType: "select" },
+        {
+          id: "g1",
+          name: "🧩 组",
+          emoji: "🧩",
+          groupType: "select",
+          advanced: { sourceIds: ["s1", "s2"], sourceOrder: ["s1"] },
+        },
+      ],
+      proxyGroupAdvanced: {
+        select: { sourceIds: ["s1"], sourceOrder: ["s1"] },
+        auto: { sourceOrder: ["s1", "s2"] },
+      },
+    });
+
+    const standaloneResult = syncStoreWithSources(standaloneState, [
+      src({ id: "s2", standaloneGroup: true }),
+    ]);
+    expect(standaloneResult.changedGroups).toBe(true);
+    expect(standaloneResult.patch.proxyGroupAdvanced).toEqual({
+      auto: { sourceOrder: ["s2"] },
+    });
+    expect(standaloneResult.patch.customProxyGroups?.find((g) => g.id === "g1")).toEqual({
+      id: "g1",
+      name: "🧩 组",
+      emoji: "🧩",
+      groupType: "select",
+      advanced: { sourceIds: ["s2"] },
+    });
+
+    const mixedState = buildState({
+      sources: [
+        src({ id: "s1" }),
+        src({ id: "s2", standaloneGroup: true }),
+      ],
+      proxyGroupAdvanced: {
+        ai: { sourceIds: ["s1", "s2"], sourceOrder: ["s1", "s2"] },
+      },
+      customProxyGroups: [
+        {
+          id: "g1",
+          name: "🧩 组",
+          emoji: "🧩",
+          groupType: "select",
+          advanced: { sourceIds: ["s1"], sourceOrder: ["s1"] },
+        },
+      ],
+    });
+    const mixedResult = syncStoreWithSources(mixedState, [
+      src({ id: "s2", remark: "新组", standaloneGroup: true }),
+    ]);
+    expect(mixedResult.changedGroups).toBe(true);
+    expect(mixedResult.patch.proxyGroupAdvanced).toEqual({
+      ai: { sourceIds: ["s2"], sourceOrder: ["s2"] },
+    });
+    expect(mixedResult.patch.customProxyGroups?.find((g) => g.id === "g1")).toEqual({
+      id: "g1",
+      name: "🧩 组",
+      emoji: "🧩",
+      groupType: "select",
+    });
+  });
 });

@@ -20,6 +20,8 @@ export interface SyncStoreWithSourcesResult {
   patch: Partial<ConfigState>;
 }
 
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
+
 function filterRemovedCustomMembers(
   members: ProxyGroupMemberRef[] | undefined,
   removedIds: ReadonlySet<string>
@@ -31,18 +33,32 @@ function filterRemovedCustomMembers(
   return next.length === members.length ? members : next;
 }
 
+function filterRemovedSourceIds(
+  sourceIds: string[] | undefined,
+  removedSourceIds: ReadonlySet<string>
+): string[] | undefined {
+  if (!sourceIds || removedSourceIds.size === 0) return sourceIds;
+  const next = sourceIds.filter((id) => !removedSourceIds.has(id));
+  return next.length === sourceIds.length ? sourceIds : next;
+}
+
 function cleanAdvancedMemberRefs(
   advanced: ProxyGroupAdvancedConfig | undefined,
-  removedIds: ReadonlySet<string>
+  removedIds: ReadonlySet<string>,
+  removedSourceIds: ReadonlySet<string>
 ): ProxyGroupAdvancedConfig | undefined {
   if (!advanced) return undefined;
   const extraMembers = filterRemovedCustomMembers(advanced.extraMembers, removedIds);
   const excludedMembers = filterRemovedCustomMembers(advanced.excludedMembers, removedIds);
   const memberOrder = filterRemovedCustomMembers(advanced.memberOrder, removedIds);
+  const sourceIds = filterRemovedSourceIds(advanced.sourceIds, removedSourceIds);
+  const sourceOrder = filterRemovedSourceIds(advanced.sourceOrder, removedSourceIds);
   if (
     extraMembers === advanced.extraMembers &&
     excludedMembers === advanced.excludedMembers &&
-    memberOrder === advanced.memberOrder
+    memberOrder === advanced.memberOrder &&
+    sourceIds === advanced.sourceIds &&
+    sourceOrder === advanced.sourceOrder
   ) {
     return advanced;
   }
@@ -53,17 +69,22 @@ function cleanAdvancedMemberRefs(
   else delete next.excludedMembers;
   if (memberOrder && memberOrder.length > 0) next.memberOrder = memberOrder;
   else delete next.memberOrder;
+  if (sourceIds && sourceIds.length > 0) next.sourceIds = sourceIds;
+  else delete next.sourceIds;
+  if (sourceOrder && sourceOrder.length > 0) next.sourceOrder = sourceOrder;
+  else delete next.sourceOrder;
   return next;
 }
 
 function cleanProxyGroupAdvancedMap(
   proxyGroupAdvanced: ConfigState["proxyGroupAdvanced"],
-  removedIds: ReadonlySet<string>
+  removedIds: ReadonlySet<string>,
+  removedSourceIds: ReadonlySet<string>
 ): ConfigState["proxyGroupAdvanced"] {
   let changed = false;
   const next: ConfigState["proxyGroupAdvanced"] = {};
   for (const [moduleId, advanced] of Object.entries(proxyGroupAdvanced)) {
-    const cleaned = cleanAdvancedMemberRefs(advanced, removedIds);
+    const cleaned = cleanAdvancedMemberRefs(advanced, removedIds, removedSourceIds);
     if (cleaned !== advanced) changed = true;
     if (cleaned && Object.keys(cleaned).length > 0) {
       next[moduleId] = cleaned;
@@ -76,15 +97,30 @@ function cleanProxyGroupAdvancedMap(
 
 function cleanGroupAdvancedMembers(
   group: CustomProxyGroup,
-  removedIds: ReadonlySet<string>
+  removedIds: ReadonlySet<string>,
+  removedSourceIds: ReadonlySet<string>
 ): CustomProxyGroup {
-  const cleaned = cleanAdvancedMemberRefs(group.advanced, removedIds);
+  const cleaned = cleanAdvancedMemberRefs(group.advanced, removedIds, removedSourceIds);
   if (cleaned === group.advanced) return group;
   if (cleaned && Object.keys(cleaned).length > 0) {
     return { ...group, advanced: cleaned };
   }
   const { advanced: _omit, ...rest } = group;
   return rest;
+}
+
+function cleanCustomProxyGroupsAdvanced(
+  groups: CustomProxyGroup[],
+  removedIds: ReadonlySet<string>,
+  removedSourceIds: ReadonlySet<string>
+): CustomProxyGroup[] {
+  let changed = false;
+  const next = groups.map((group) => {
+    const cleaned = cleanGroupAdvancedMembers(group, removedIds, removedSourceIds);
+    if (cleaned !== group) changed = true;
+    return cleaned;
+  });
+  return changed ? next : groups;
 }
 
 function renameBuiltinRuleEdits(
@@ -157,10 +193,50 @@ export function syncStoreWithSources(
       );
     });
 
+  const nextSourceIds = new Set(nextSources.map((source) => source.id));
+  const removedSourceIds = new Set(
+    state.sources.map((source) => source.id).filter((id) => !nextSourceIds.has(id))
+  );
+
   if (sameGroups) {
+    if (removedSourceIds.size === 0) {
+      return {
+        changedGroups: false,
+        patch: { sources: nextSources },
+      };
+    }
+
+    const nextProxyGroupAdvanced = cleanProxyGroupAdvancedMap(
+      state.proxyGroupAdvanced,
+      EMPTY_ID_SET,
+      removedSourceIds
+    );
+    const nextCustomProxyGroups = cleanCustomProxyGroupsAdvanced(
+      state.customProxyGroups,
+      EMPTY_ID_SET,
+      removedSourceIds
+    );
+    if (
+      nextProxyGroupAdvanced === state.proxyGroupAdvanced &&
+      nextCustomProxyGroups === state.customProxyGroups
+    ) {
+      return {
+        changedGroups: false,
+        patch: { sources: nextSources },
+      };
+    }
+
     return {
-      changedGroups: false,
-      patch: { sources: nextSources },
+      changedGroups: true,
+      patch: {
+        sources: nextSources,
+        ...(nextProxyGroupAdvanced !== state.proxyGroupAdvanced
+          ? { proxyGroupAdvanced: nextProxyGroupAdvanced }
+          : {}),
+        ...(nextCustomProxyGroups !== state.customProxyGroups
+          ? { customProxyGroups: nextCustomProxyGroups }
+          : {}),
+      },
     };
   }
 
@@ -200,10 +276,6 @@ export function syncStoreWithSources(
     nextGroupListeners = nextGroupListeners.filter(
       (binding) => !(binding.target.kind === "custom" && removedIdSet.has(binding.target.id))
     );
-    nextProxyGroupAdvanced = cleanProxyGroupAdvancedMap(nextProxyGroupAdvanced, removedIdSet);
-    nextCustomProxyGroups = nextCustomProxyGroups.map((group) =>
-      cleanGroupAdvancedMembers(group, removedIdSet)
-    );
 
     const survivingPreRenameGroups = state.customProxyGroups.filter(
       (group) => !removedIdSet.has(group.id)
@@ -228,6 +300,19 @@ export function syncStoreWithSources(
         relayNodes: group.relayNodes.filter((relay) => !removedGroupNames.has(relay.trim())),
       }));
     }
+  }
+
+  if (removedIdSet.size > 0 || removedSourceIds.size > 0) {
+    nextProxyGroupAdvanced = cleanProxyGroupAdvancedMap(
+      nextProxyGroupAdvanced,
+      removedIdSet,
+      removedSourceIds
+    );
+    nextCustomProxyGroups = cleanCustomProxyGroupsAdvanced(
+      nextCustomProxyGroups,
+      removedIdSet,
+      removedSourceIds
+    );
   }
 
   if (synced.renamedGroups.length > 0) {

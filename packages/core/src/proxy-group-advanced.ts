@@ -1,4 +1,5 @@
 import { getNodeSourceIds } from "@subboost/core/subscription/node-source-state";
+import { getSourceIdFromProxyGroup } from "@subboost/core/subscription/source-proxy-group";
 import {
   DEFAULT_LOAD_BALANCE_STRATEGY,
   isLoadBalanceStrategy,
@@ -50,6 +51,14 @@ export interface ResolveProxyGroupMembersOptions {
   customProxyGroups?: CustomProxyGroup[];
   advanced?: ProxyGroupAdvancedConfig;
   self?: { kind: "module" | "custom"; id: string; name: string };
+}
+
+export interface ReorderMemberRefsBySourceOrderOptions {
+  members: readonly ProxyGroupMemberRef[];
+  sourceOrder: readonly string[];
+  sourceIds?: readonly string[];
+  nodes: readonly ParsedNode[];
+  customProxyGroups?: readonly CustomProxyGroup[];
 }
 
 export interface ResolveProxyGroupMembersResult {
@@ -181,6 +190,7 @@ export function normalizeProxyGroupAdvancedConfig(value: unknown): ProxyGroupAdv
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const item = value as Record<string, unknown>;
   const sourceIds = normalizeStringList(item.sourceIds);
+  const sourceOrder = normalizeStringList(item.sourceOrder);
   const regions = normalizeRegions(item.regions);
   const includeRegex = typeof item.includeRegex === "string" ? item.includeRegex.trim() : "";
   const excludeRegex = typeof item.excludeRegex === "string" ? item.excludeRegex.trim() : "";
@@ -197,6 +207,7 @@ export function normalizeProxyGroupAdvancedConfig(value: unknown): ProxyGroupAdv
   return {
     ...(testUrl ? { testUrl } : {}),
     ...(sourceIds.length > 0 ? { sourceIds } : {}),
+    ...(sourceOrder.length > 0 ? { sourceOrder } : {}),
     ...(regions.length > 0 ? { regions } : {}),
     ...(includeRegex ? { includeRegex } : {}),
     ...(excludeRegex ? { excludeRegex } : {}),
@@ -289,6 +300,153 @@ function nodePassesAdvancedFilters(
   return true;
 }
 
+type MemberSortBucket = "fixed" | "source-group" | "node";
+
+function buildSourceRankMap(
+  sourceOrder: readonly string[],
+  nodes: Iterable<ParsedNode>,
+  customProxyGroups: Iterable<CustomProxyGroup>,
+): Map<string, number> {
+  const rankMap = new Map<string, number>();
+  for (const id of sourceOrder) {
+    rankMap.set(id, rankMap.size);
+  }
+  for (const group of customProxyGroups) {
+    const sourceId = getSourceIdFromProxyGroup(group);
+    if (sourceId && !rankMap.has(sourceId)) {
+      rankMap.set(sourceId, rankMap.size);
+    }
+  }
+  for (const node of nodes) {
+    for (const sourceId of getNodeSourceIds(node)) {
+      if (!rankMap.has(sourceId)) {
+        rankMap.set(sourceId, rankMap.size);
+      }
+    }
+  }
+  return rankMap;
+}
+
+function classifyMemberForSourceOrder(
+  ref: ProxyGroupMemberRef,
+  context: {
+    nodeByName: Map<string, ParsedNode>;
+    customGroupsById: Map<string, CustomProxyGroup>;
+    sourceRankMap: Map<string, number>;
+    activeSourceIdSet: Set<string>;
+  },
+): { bucket: MemberSortBucket; rank: number } {
+  if (ref.kind === "node") {
+    const node = context.nodeByName.get(ref.name.trim());
+    const nodeSids = node ? getNodeSourceIds(node) : [];
+    if (nodeSids.length === 0) {
+      return { bucket: "node", rank: Number.MAX_SAFE_INTEGER };
+    }
+    const matched = context.activeSourceIdSet.size > 0
+      ? nodeSids.filter((id) => context.activeSourceIdSet.has(id))
+      : [];
+    const effective = matched.length > 0 ? matched : nodeSids;
+    const rank = Math.min(
+      ...effective.map((id) => context.sourceRankMap.get(id) ?? Number.MAX_SAFE_INTEGER),
+    );
+    return { bucket: "node", rank };
+  }
+
+  if (ref.kind === "custom") {
+    const group = context.customGroupsById.get(ref.id);
+    const boundSourceId = getSourceIdFromProxyGroup(group);
+    if (boundSourceId !== null) {
+      return {
+        bucket: "source-group",
+        rank: context.sourceRankMap.get(boundSourceId) ?? Number.MAX_SAFE_INTEGER,
+      };
+    }
+  }
+
+  return { bucket: "fixed", rank: 0 };
+}
+
+function sortItemsBySourceOrder<T>(
+  items: readonly T[],
+  getRef: (item: T) => ProxyGroupMemberRef,
+  options: {
+    sourceOrder: readonly string[];
+    sourceIds?: readonly string[];
+    nodeByName: Map<string, ParsedNode>;
+    customGroupsById: Map<string, CustomProxyGroup>;
+  },
+): T[] {
+  const activeSourceIdSet = new Set(normalizeStringList(options.sourceIds));
+  const sourceRankMap = buildSourceRankMap(
+    options.sourceOrder,
+    options.nodeByName.values(),
+    options.customGroupsById.values(),
+  );
+  const context = {
+    nodeByName: options.nodeByName,
+    customGroupsById: options.customGroupsById,
+    sourceRankMap,
+    activeSourceIdSet,
+  };
+
+  const sourceGroupIndices: number[] = [];
+  const sourceGroupEntries: Array<{ item: T; rank: number; index: number }> = [];
+  const nodeIndices: number[] = [];
+  const nodeEntries: Array<{ item: T; rank: number; index: number }> = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const { bucket, rank } = classifyMemberForSourceOrder(getRef(item), context);
+    if (bucket === "source-group") {
+      sourceGroupIndices.push(i);
+      sourceGroupEntries.push({ item, rank, index: i });
+    } else if (bucket === "node") {
+      nodeIndices.push(i);
+      nodeEntries.push({ item, rank, index: i });
+    }
+  }
+
+  const byRankThenIndex = (
+    a: { rank: number; index: number },
+    b: { rank: number; index: number },
+  ) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index);
+
+  sourceGroupEntries.sort(byRankThenIndex);
+  nodeEntries.sort(byRankThenIndex);
+
+  const out = [...items];
+  for (let i = 0; i < sourceGroupIndices.length; i += 1) {
+    out[sourceGroupIndices[i]] = sourceGroupEntries[i].item;
+  }
+  for (let i = 0; i < nodeIndices.length; i += 1) {
+    out[nodeIndices[i]] = nodeEntries[i].item;
+  }
+  return out;
+}
+
+export function reorderMemberRefsBySourceOrder(
+  options: ReorderMemberRefsBySourceOrderOptions,
+): ProxyGroupMemberRef[] {
+  const members = normalizeMemberList(options.members);
+  const sourceOrder = normalizeStringList(options.sourceOrder);
+  if (sourceOrder.length === 0) return members;
+
+  const nodeByName = new Map(options.nodes.map((node) => [node.name, node]));
+  const customGroupsById = new Map<string, CustomProxyGroup>();
+  for (const group of options.customProxyGroups || []) {
+    if (group.id) {
+      customGroupsById.set(group.id, group);
+    }
+  }
+
+  return sortItemsBySourceOrder(members, (ref) => ref, {
+    sourceOrder,
+    sourceIds: options.sourceIds,
+    nodeByName,
+    customGroupsById,
+  });
+}
+
 export function resolveProxyGroupMembers(options: ResolveProxyGroupMembersOptions): ResolveProxyGroupMembersResult {
   const advanced = normalizeProxyGroupAdvancedConfig(options.advanced);
   const nodeByName = new Map(options.nodes.map((node) => [node.name, node]));
@@ -348,7 +506,16 @@ export function resolveProxyGroupMembers(options: ResolveProxyGroupMembersOption
     return nodePassesAdvancedFilters(member, nodeByName, advanced);
   });
 
-  const byKey = new Map(includedBase.map((member) => [member.key, member]));
+  const sortedIncludedBase = advanced.sourceOrder && advanced.sourceOrder.length > 0
+    ? sortItemsBySourceOrder(includedBase, (member) => member.ref, {
+        sourceOrder: advanced.sourceOrder,
+        sourceIds: advanced.sourceIds,
+        nodeByName,
+        customGroupsById,
+      })
+    : includedBase;
+
+  const byKey = new Map(sortedIncludedBase.map((member) => [member.key, member]));
   const ordered: ProxyGroupResolvedMember[] = [];
   const used = new Set<string>();
   for (const ref of advanced.memberOrder || []) {
@@ -358,7 +525,7 @@ export function resolveProxyGroupMembers(options: ResolveProxyGroupMembersOption
     used.add(key);
     ordered.push(member);
   }
-  for (const member of includedBase) {
+  for (const member of sortedIncludedBase) {
     if (used.has(member.key)) continue;
     used.add(member.key);
     ordered.push(member);

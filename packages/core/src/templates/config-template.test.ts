@@ -323,4 +323,39 @@ describe("validateSubBoostTemplateConfig", () => {
 
     expect(result).toEqual({ ok: false, error: "至少需要一个可见代理组" });
   });
+
+  it("round-trips normalized sourceOrder in proxyGroupAdvanced and customProxyGroups", () => {
+    const [moduleId] = getModulesForTemplate("minimal");
+    const result = validateSubBoostTemplateConfig(
+      validConfig({
+        proxyGroupAdvanced: {
+          [moduleId]: {
+            sourceIds: ["src-a", "src-b"],
+            sourceOrder: [" src-b ", "src-a", "src-b", ""],
+          },
+        },
+        customProxyGroups: [
+          {
+            id: "custom",
+            name: "Custom",
+            emoji: "",
+            groupType: "select",
+            advanced: {
+              sourceOrder: [" src-c ", "src-a", "src-c", 99 as never],
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.config.proxyGroupAdvanced?.[moduleId]).toEqual({
+      sourceIds: ["src-a", "src-b"],
+      sourceOrder: ["src-b", "src-a"],
+    });
+    expect(result.config.customProxyGroups[0].advanced).toEqual({
+      sourceOrder: ["src-c", "src-a"],
+    });
+  });
 });

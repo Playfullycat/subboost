@@ -999,4 +999,76 @@ describe("useEditingSubscriptionLoader", () => {
     await flushAsync();
     expect(mocks.toast).toHaveBeenCalledWith({ title: "加载订阅失败", variant: "destructive" });
   });
+
+  it("preserves sourceOrder inside proxyGroupAdvanced and customProxyGroups when loading a saved subscription", async () => {
+    resetStoreState();
+    const options = makeOptions({
+      loadSubscription: vi.fn(async () =>
+        response(200, {
+          subscription: {
+            id: "sub-source-order",
+            token: "token-source-order",
+            name: "Source Order Saved",
+            urls: ["https://one.example/sub", "https://two.example/sub"],
+            nodes: [
+              node("One", { _sourceIds: ["s1"] }),
+              node("Two", { _sourceIds: ["s2"] }),
+            ],
+            config: {
+              sources: [
+                { id: "s1", type: "url", content: "https://one.example/sub" },
+                { id: "s2", type: "url", content: "https://two.example/sub" },
+              ],
+              proxyGroupAdvanced: {
+                select: {
+                  sourceIds: ["s1", "s2"],
+                  sourceOrder: ["s2", "s1"],
+                },
+                ai: {
+                  sourceOrder: [" s2 ", "s2", "s1", ""],
+                },
+              },
+              customProxyGroups: [
+                {
+                  id: "custom-order",
+                  name: "Custom Order",
+                  emoji: "🧩",
+                  groupType: "select",
+                  advanced: {
+                    sourceIds: ["s1", "s2"],
+                    sourceOrder: ["s2", "s1"],
+                  },
+                },
+              ],
+            },
+          },
+        })
+      ),
+    });
+
+    useEditingSubscriptionLoader(options);
+    await flushAsync();
+
+    expect(mocks.bag.storeState.proxyGroupAdvanced).toEqual({
+      select: {
+        sourceIds: ["s1", "s2"],
+        sourceOrder: ["s2", "s1"],
+      },
+      ai: {
+        sourceOrder: ["s2", "s1"],
+      },
+    });
+    expect(mocks.bag.storeState.customProxyGroups).toEqual([
+      {
+        id: "custom-order",
+        name: "Custom Order",
+        emoji: "🧩",
+        groupType: "select",
+        advanced: {
+          sourceIds: ["s1", "s2"],
+          sourceOrder: ["s2", "s1"],
+        },
+      },
+    ]);
+  });
 });

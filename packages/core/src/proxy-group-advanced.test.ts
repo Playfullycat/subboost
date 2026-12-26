@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   normalizeProxyGroupAdvancedConfig,
   normalizeProxyGroupMemberRef,
+  reorderMemberRefsBySourceOrder,
   resolveProxyGroupMembers,
 } from "./proxy-group-advanced";
 import { withNodeSourceId } from "./subscription/node-source-state";
@@ -35,6 +36,7 @@ describe("resolveProxyGroupMembers", () => {
     expect(
       normalizeProxyGroupAdvancedConfig({
         sourceIds: [" source-a ", "source-a", "", 1],
+        sourceOrder: [" source-b ", "source-b", "source-a", "", 2],
         regions: ["US", "other", "bad", "us"],
         includeRegex: " IEPL ",
         excludeRegex: " 测试 ",
@@ -46,6 +48,7 @@ describe("resolveProxyGroupMembers", () => {
       }),
     ).toEqual({
       sourceIds: ["source-a"],
+      sourceOrder: ["source-b", "source-a"],
       regions: ["us", "other"],
       includeRegex: "IEPL",
       excludeRegex: "测试",
@@ -69,6 +72,7 @@ describe("resolveProxyGroupMembers", () => {
     expect(
       normalizeProxyGroupAdvancedConfig({
         sourceIds: "source-a",
+        sourceOrder: [" ", 1],
         regions: "us",
         includeRegex: 1,
         excludeRegex: 2,
@@ -424,5 +428,192 @@ describe("resolveProxyGroupMembers", () => {
       "reject:REJECT",
     ]);
     expect(result.excluded.map((member) => member.key)).toEqual(["direct:DIRECT"]);
+  });
+
+  it("sorts source-bound groups and nodes in separate slot buckets while preserving fixed slots and within-source order", () => {
+    const result = resolveProxyGroupMembers({
+      defaultProxyNames: [
+        "Auto",
+        "Group A",
+        "Group C",
+        "Group B",
+        "Plain Custom",
+        "DIRECT",
+        "REJECT",
+        "A-1",
+        "D-1",
+        "No Source",
+        "B-1",
+        "A-2",
+        "B-2",
+        "C-1",
+      ],
+      nodes: [
+        withNodeSourceId(node("A-1"), "src-a"),
+        withNodeSourceId(node("D-1"), "src-d"),
+        node("No Source"),
+        withNodeSourceId(node("B-1"), "src-b"),
+        withNodeSourceId(node("A-2"), "src-a"),
+        withNodeSourceId(node("B-2"), "src-b"),
+        withNodeSourceId(node("C-1"), "src-c"),
+      ],
+      moduleNames: { auto: "Auto" },
+      customProxyGroups: [
+        { id: "source-group:src-a", sourceId: "src-a", name: "Group A", emoji: "", groupType: "select" },
+        { id: "source-group:src-c", name: "Group C", emoji: "", groupType: "select" },
+        { id: "source-group:src-b", sourceId: "src-b", name: "Group B", emoji: "", groupType: "select" },
+        { id: "plain", name: "Plain Custom", emoji: "", groupType: "select" },
+        { id: "source-group:src-c-dup", sourceId: "src-c", name: "Group C Dup", emoji: "", groupType: "select" },
+      ],
+      advanced: {
+        sourceOrder: [" src-b ", "src-a", "src-b"],
+      },
+    });
+
+    expect(result.proxyNames).toEqual([
+      "Auto",
+      "Group B",
+      "Group A",
+      "Group C",
+      "Plain Custom",
+      "DIRECT",
+      "REJECT",
+      "B-1",
+      "B-2",
+      "A-1",
+      "A-2",
+      "C-1",
+      "D-1",
+      "No Source",
+    ]);
+  });
+
+  it("ranks multi-source deduplicated nodes by earliest matched source and applies memberOrder on top", () => {
+    const multiAB = withNodeSourceId(withNodeSourceId(node("Multi AB"), "src-a"), "src-b");
+    const multiBC = withNodeSourceId(withNodeSourceId(node("Multi BC"), "src-b"), "src-c");
+    const nodeA = withNodeSourceId(node("Node A"), "src-a");
+    const nodeBOnly = withNodeSourceId(node("Node B Only"), "src-b");
+
+    const unfiltered = resolveProxyGroupMembers({
+      defaultProxyNames: ["Node A", "Multi AB", "Multi BC"],
+      nodes: [nodeA, multiAB, multiBC],
+      advanced: {
+        sourceOrder: ["src-b", "src-a", "src-c"],
+      },
+    });
+    expect(unfiltered.proxyNames).toEqual(["Multi AB", "Multi BC", "Node A"]);
+
+    const filtered = resolveProxyGroupMembers({
+      defaultProxyNames: ["Node A", "Multi BC", "Node B Only"],
+      nodes: [nodeA, multiBC, nodeBOnly],
+      advanced: {
+        sourceIds: ["src-a", "src-c"],
+        sourceOrder: ["src-b", "src-a", "src-c"],
+        extraMembers: [{ kind: "node", name: "Node B Only" }],
+      },
+    });
+    expect(filtered.proxyNames).toEqual(["Node B Only", "Node A", "Multi BC"]);
+
+    const withMemberOrder = resolveProxyGroupMembers({
+      defaultProxyNames: ["DIRECT", "A-1", "B-1", "A-2"],
+      nodes: [
+        withNodeSourceId(node("A-1"), "src-a"),
+        withNodeSourceId(node("B-1"), "src-b"),
+        withNodeSourceId(node("A-2"), "src-a"),
+      ],
+      advanced: {
+        sourceOrder: ["src-b", "src-a"],
+        memberOrder: [{ kind: "node", name: "A-2" }],
+      },
+    });
+    expect(withMemberOrder.proxyNames).toEqual(["A-2", "DIRECT", "B-1", "A-1"]);
+  });
+
+  it("reorders existing member refs by sourceOrder without losing within-source tuning or disabled source groups", () => {
+    const nodes = [
+      withNodeSourceId(node("A-2"), "src-a"),
+      withNodeSourceId(node("B-2"), "src-b"),
+      withNodeSourceId(node("A-1"), "src-a"),
+      withNodeSourceId(node("B-1"), "src-b"),
+      withNodeSourceId(withNodeSourceId(node("Multi BC"), "src-b"), "src-c"),
+      withNodeSourceId(node("C-1"), "src-c"),
+      node("Plain"),
+    ];
+    const members = [
+      { kind: "module" as const, id: "auto" },
+      { kind: "custom" as const, id: "source-group:src-a" },
+      { kind: "custom" as const, id: "source-group:src-b" },
+      { kind: "custom" as const, id: "plain" },
+      { kind: "direct" as const },
+      { kind: "reject" as const },
+      { kind: "node" as const, name: "Plain" },
+      { kind: "node" as const, name: "A-2" },
+      { kind: "node" as const, name: "Missing" },
+      { kind: "node" as const, name: "B-2" },
+      { kind: "node" as const, name: "A-1" },
+      { kind: "node" as const, name: "B-1" },
+    ];
+    const customProxyGroups = [
+      { id: "", name: "Ignored", emoji: "", groupType: "select" as const },
+      { id: "source-group:src-a", name: "Group A", emoji: "", groupType: "select" as const, enabled: false },
+      { id: "source-group:src-b", sourceId: "src-b", name: "Group B", emoji: "", groupType: "select" as const },
+      { id: "plain", name: "Plain", emoji: "", groupType: "select" as const },
+    ];
+
+    expect(
+      reorderMemberRefsBySourceOrder({
+        members: [
+          { kind: "node", name: " A-2 " },
+          { kind: "node", name: "A-2" },
+          { kind: "node", name: "B-2" },
+        ],
+        sourceOrder: ["", " "],
+        nodes,
+      }),
+    ).toEqual([
+      { kind: "node", name: "A-2" },
+      { kind: "node", name: "B-2" },
+    ]);
+
+    expect(
+      reorderMemberRefsBySourceOrder({
+        members,
+        sourceOrder: ["src-b", "src-a"],
+        nodes,
+        customProxyGroups,
+      }),
+    ).toEqual([
+      { kind: "module", id: "auto" },
+      { kind: "custom", id: "source-group:src-b" },
+      { kind: "custom", id: "source-group:src-a" },
+      { kind: "custom", id: "plain" },
+      { kind: "direct" },
+      { kind: "reject" },
+      { kind: "node", name: "B-2" },
+      { kind: "node", name: "B-1" },
+      { kind: "node", name: "A-2" },
+      { kind: "node", name: "A-1" },
+      { kind: "node", name: "Plain" },
+      { kind: "node", name: "Missing" },
+    ]);
+
+    expect(
+      reorderMemberRefsBySourceOrder({
+        members: [
+          { kind: "custom", id: "source-group:src-a" },
+          { kind: "node", name: "Multi BC" },
+          { kind: "node", name: "A-1" },
+          { kind: "node", name: "C-1" },
+        ],
+        sourceOrder: ["src-b", "src-a", "src-c"],
+        sourceIds: ["src-a", "src-c"],
+        nodes,
+      }),
+    ).toEqual([
+      { kind: "custom", id: "source-group:src-a" },
+      { kind: "node", name: "A-1" },
+      { kind: "node", name: "Multi BC" },
+      { kind: "node", name: "C-1" },
+    ]);
   });
 });

@@ -852,4 +852,113 @@ describe("proxy group generator", () => {
     expect(getGroupTarget("select")).toBe("🚀 节点选择");
     expect(getAllGroupNames(["select"])).toEqual(["🚀 节点选择"]);
   });
+
+  it("orders source-bound groups and nodes per group by sourceOrder with and without sourceIds filters", () => {
+    const nodes = [
+      withNodeSourceId(node("A-1"), "src-a"),
+      withNodeSourceId(node("A-2"), "src-a"),
+      withNodeSourceId(node("B-1"), "src-b"),
+      withNodeSourceId(withNodeSourceId(node("BC-Multi"), "src-b"), "src-c"),
+      withNodeSourceId(node("C-1"), "src-c"),
+    ];
+    const customProxyGroups: CustomProxyGroup[] = [
+      {
+        id: "source-group:src-a",
+        sourceId: "src-a",
+        name: "📦 源A",
+        emoji: "📦",
+        includeInGroupMembers: true,
+        groupType: "select",
+      },
+      {
+        id: "source-group:src-b",
+        sourceId: "src-b",
+        name: "📦 源B",
+        emoji: "📦",
+        includeInGroupMembers: true,
+        groupType: "select",
+      },
+      {
+        id: "source-group:src-c",
+        sourceId: "src-c",
+        name: "📦 源C",
+        emoji: "📦",
+        includeInGroupMembers: true,
+        groupType: "select",
+      },
+      {
+        id: "manual",
+        name: "Manual Group",
+        emoji: "",
+        includeInGroupMembers: true,
+        groupType: "select",
+      },
+    ];
+
+    const groups = generateProxyGroups({
+      nodes,
+      enabledModules: ["select", "auto", "ai", "youtube"],
+      ruleProviderBaseUrl: "https://rules.example.com",
+      testUrl: "https://probe.example.com/204",
+      testInterval: 60,
+      customProxyGroups,
+      proxyGroupAdvanced: {
+        select: {
+          sourceOrder: ["src-c", "src-b", "src-a"],
+        },
+        ai: {
+          sourceOrder: ["src-b", "src-a", "src-c"],
+          sourceIds: ["src-a", "src-c"],
+        },
+        youtube: {
+          sourceOrder: ["src-b", "src-c", "src-a"],
+        },
+      },
+    });
+
+    expect(groups.find((group) => group.name === "🚀 节点选择")?.proxies).toEqual([
+      "⚡ 自动选择",
+      "📦 源C",
+      "📦 源B",
+      "📦 源A",
+      "DIRECT",
+      "REJECT",
+      "BC-Multi",
+      "C-1",
+      "B-1",
+      "A-1",
+      "A-2",
+    ]);
+
+    expect(groups.find((group) => group.name.includes("AI"))?.proxies).toEqual([
+      "🚀 节点选择",
+      "⚡ 自动选择",
+      "DIRECT",
+      "REJECT",
+      "📦 源B",
+      "📦 源A",
+      "📦 源C",
+      "Manual Group",
+      "A-1",
+      "A-2",
+      "BC-Multi",
+      "C-1",
+    ]);
+
+    expect(groups.find((group) => group.name === "📹 油管视频")?.proxies).toEqual([
+      "🚀 节点选择",
+      "⚡ 自动选择",
+      "DIRECT",
+      "REJECT",
+      "📦 源B",
+      "📦 源C",
+      "📦 源A",
+      "Manual Group",
+      "B-1",
+      "BC-Multi",
+      "C-1",
+      "A-1",
+      "A-2",
+    ]);
+  });
 });

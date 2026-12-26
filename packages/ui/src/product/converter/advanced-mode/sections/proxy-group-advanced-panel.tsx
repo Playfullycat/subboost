@@ -12,10 +12,11 @@ import { toast } from "@subboost/ui/components/ui/toaster";
 import { cn } from "@subboost/ui/lib/utils";
 import { PROXY_GROUP_MODULES, generateProxyGroups } from "@subboost/core/generator/proxy-groups";
 import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
-import { REGION_PRESETS } from "@subboost/core/proxy-group-advanced";
+import { REGION_PRESETS, reorderMemberRefsBySourceOrder } from "@subboost/core/proxy-group-advanced";
 import { getProxyGroupMemberKey } from "@subboost/core/proxy-group-targets";
 import { resolveNodeNameFilter } from "@subboost/core/subscription/node-name-filter";
 import { getNodeSourceIds } from "@subboost/core/subscription/node-source-state";
+import { getSourceIdFromProxyGroup } from "@subboost/core/subscription/source-proxy-group";
 import { isSubscriptionInfoNodeName } from "@subboost/core/subscription/info-node-name";
 import type {
   CustomProxyGroup,
@@ -111,6 +112,51 @@ export function toggleValue<T extends string>(list: readonly T[] | undefined, va
   else next.add(value);
   return Array.from(next);
 }
+function normalizeSourceIds(ids: readonly string[] | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of normalizeList(ids)) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+export function mergeVisibleSourceOrder(
+  currentSourceOrder: readonly string[] | undefined,
+  nextVisibleIds: readonly string[],
+  allSourceIds: readonly string[],
+): string[] {
+  const visibleIds = normalizeSourceIds(nextVisibleIds);
+  const visibleSet = new Set(visibleIds);
+  const baseSequence = normalizeSourceIds([
+    ...normalizeList(currentSourceOrder),
+    ...allSourceIds,
+  ]);
+  const merged: string[] = [];
+  let visibleIndex = 0;
+
+  for (const id of baseSequence) {
+    if (visibleSet.has(id)) {
+      const replacement = visibleIds[visibleIndex];
+      visibleIndex += 1;
+      if (replacement !== undefined) merged.push(replacement);
+    } else {
+      merged.push(id);
+    }
+  }
+
+  for (; visibleIndex < visibleIds.length; visibleIndex += 1) {
+    merged.push(visibleIds[visibleIndex]);
+  }
+  return merged;
+}
+
+const SOURCE_DRAG_KEY_PREFIX = "source:";
+
 function DragHandle() {
   return (
     <span className="grid grid-cols-2 gap-0.5 text-fg-35">
@@ -118,6 +164,27 @@ function DragHandle() {
         <span key={index} className="h-0.5 w-0.5 rounded-full bg-current" />
       ))}
     </span>
+  );
+}
+
+function MoveChevron({ direction }: { direction: "up" | "down" }) {
+  return (
+    <svg
+      viewBox="0 0 12 12"
+      width="12"
+      height="12"
+      fill="none"
+      aria-hidden="true"
+      className="h-3 w-3"
+    >
+      <path
+        d={direction === "up" ? "M2.5 7.5 6 4l3.5 3.5" : "M2.5 4.5 6 8l3.5-3.5"}
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
@@ -317,12 +384,16 @@ export function ProxyGroupAdvancedPanel({
   );
 
   const sourceOptions = React.useMemo(() => {
-    const sourceIdsInNodes = new Set<string>();
+    const activeSourceIdsInGroup = new Set<string>();
     for (const node of activeNodes) {
-      for (const id of getNodeSourceIds(node)) sourceIdsInNodes.add(id);
+      for (const id of getNodeSourceIds(node)) activeSourceIdsInGroup.add(id);
     }
-    return sources.flatMap((source, index) => {
-      if (!sourceIdsInNodes.has(source.id)) return [];
+    for (const group of activeCustomProxyGroups) {
+      const boundSourceId = getSourceIdFromProxyGroup(group);
+      if (boundSourceId) activeSourceIdsInGroup.add(boundSourceId);
+    }
+    const baseOptions = sources.flatMap((source, index) => {
+      if (!activeSourceIdsInGroup.has(source.id)) return [];
       const customTag = source.tag?.trim() || source.lastParsedTag?.trim() || "";
       const label = buildSourceDisplayLabel({
         typeLabel: source.type === "url" ? "订阅链接" : source.type === "yaml" ? "YAML 配置" : "节点链接",
@@ -334,7 +405,63 @@ export function ProxyGroupAdvancedPanel({
       });
       return [{ id: source.id, label }];
     });
-  }, [activeNodes, sources]);
+    const sourceOrder = normalizeSourceIds(advanced.sourceOrder);
+    if (sourceOrder.length === 0) return baseOptions;
+    const rankById = new Map<string, number>();
+    sourceOrder.forEach((id, index) => {
+      rankById.set(id, index);
+    });
+    return baseOptions
+      .map((option, index) => ({
+        option,
+        rank: rankById.get(option.id) ?? Number.MAX_SAFE_INTEGER,
+        index,
+      }))
+      .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.index - b.index))
+      .map((entry) => entry.option);
+  }, [activeCustomProxyGroups, activeNodes, advanced.sourceOrder, sources]);
+
+  const moveSource = React.useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      const visibleIds = sourceOptions.map((source) => source.id);
+      const from = visibleIds.indexOf(fromId);
+      const to = visibleIds.indexOf(toId);
+      if (from < 0 || to < 0) return;
+      const nextVisibleIds = [...visibleIds];
+      const [item] = nextVisibleIds.splice(from, 1);
+      nextVisibleIds.splice(to, 0, item);
+      const nextSourceOrder = mergeVisibleSourceOrder(
+        advanced.sourceOrder,
+        nextVisibleIds,
+        sources.map((source) => source.id),
+      );
+      const patch: Partial<ProxyGroupAdvancedConfig> = {
+        sourceOrder: nextSourceOrder,
+      };
+      const currentMemberOrder = normalizeList(advanced.memberOrder);
+      if (currentMemberOrder.length > 0) {
+        patch.memberOrder = reorderMemberRefsBySourceOrder({
+          members: currentMemberOrder,
+          sourceOrder: nextSourceOrder,
+          sourceIds: advanced.sourceIds,
+          nodes,
+          customProxyGroups,
+        });
+      }
+      onChange(patch);
+    },
+    [
+      advanced.memberOrder,
+      advanced.sourceIds,
+      advanced.sourceOrder,
+      customProxyGroups,
+      nodes,
+      onChange,
+      sourceOptions,
+      sources,
+    ],
+  );
 
   const moveMember = React.useCallback(
     (fromKey: string, toKey: string) => {
@@ -467,27 +594,86 @@ export function ProxyGroupAdvancedPanel({
 
   return (
     <div className="border-t border-ink/10">
-      <div className="grid gap-0 md:grid-cols-[1fr_1fr_1fr]">
-        <div className="p-3">
+      <div className="grid gap-0 md:grid-cols-[1.25fr_1fr_0.95fr]">
+        <div className="p-2.5">
           <div className={ADVANCED_PANEL_TITLE_CLASS}>导入源</div>
           <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1 custom-scrollbar">
             {sourceOptions.length === 0 ? (
               <div className="text-[11px] text-fg-35">暂无可匹配的导入源</div>
             ) : (
-              sourceOptions.map((source) => (
-                <label key={source.id} className="flex min-w-0 items-center gap-2 text-[11px] text-fg-65">
-                  <input
-                    type="checkbox"
-                    checked={sourceIds.includes(source.id)}
-                    onChange={() => onChange({ sourceIds: toggleValue(sourceIds, source.id) })}
-                    className="h-3 w-3 accent-indigo-500"
-                  />
-                  <span className="truncate">{source.label}</span>
-                </label>
-              ))
+              <ul className="space-y-1.5">
+                {sourceOptions.map((source, index) => (
+                  <li
+                    key={source.id}
+                    data-source-option={source.id}
+                    draggable={sourceOptions.length > 1}
+                    onDragStart={() => setDraggingKey(`${SOURCE_DRAG_KEY_PREFIX}${source.id}`)}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={() => {
+                      if (draggingKey?.startsWith(SOURCE_DRAG_KEY_PREFIX)) {
+                        moveSource(draggingKey.slice(SOURCE_DRAG_KEY_PREFIX.length), source.id);
+                      }
+                      setDraggingKey(null);
+                    }}
+                    onDragEnd={() => setDraggingKey(null)}
+                    className={cn(
+                      "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 rounded border border-ink/10 bg-ink/[0.04] px-1.5 py-1 text-[11px] text-fg-65",
+                      draggingKey === `${SOURCE_DRAG_KEY_PREFIX}${source.id}` && "opacity-50",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex h-4 w-2.5 items-center justify-center",
+                        sourceOptions.length > 1 ? "cursor-grab" : "opacity-35",
+                      )}
+                    >
+                      <DragHandle />
+                    </span>
+                    <label className="flex min-w-0 cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={sourceIds.includes(source.id)}
+                        onChange={() => onChange({ sourceIds: toggleValue(sourceIds, source.id) })}
+                        className="h-3 w-3 shrink-0 accent-indigo-500"
+                      />
+                      <span className="truncate" title={source.label}>{source.label}</span>
+                    </label>
+                    {sourceOptions.length > 1 && (
+                      <div className="flex shrink-0 flex-col items-center">
+                        <button
+                          type="button"
+                          disabled={index === 0}
+                          title="上移导入源"
+                          aria-label={`上移导入源 ${source.label}`}
+                          onClick={() => {
+                            if (index > 0) moveSource(source.id, sourceOptions[index - 1].id);
+                          }}
+                          className="flex h-3 w-3.5 items-center justify-center rounded text-fg-45 transition-colors hover:bg-ink/10 hover:text-fg-80 disabled:pointer-events-none disabled:opacity-25"
+                        >
+                          <MoveChevron direction="up" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={index === sourceOptions.length - 1}
+                          title="下移导入源"
+                          aria-label={`下移导入源 ${source.label}`}
+                          onClick={() => {
+                            if (index < sourceOptions.length - 1) {
+                              moveSource(source.id, sourceOptions[index + 1].id);
+                            }
+                          }}
+                          className="flex h-3 w-3.5 items-center justify-center rounded text-fg-45 transition-colors hover:bg-ink/10 hover:text-fg-80 disabled:pointer-events-none disabled:opacity-25"
+                        >
+                          <MoveChevron direction="down" />
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
-          <div className="mt-1 text-[10px] text-fg-35">不选择表示匹配所有导入源</div>
+          <div className="mt-1 text-[10px] text-fg-35">不选择表示匹配所有导入源 · 拖动可调整源排序</div>
         </div>
 
         <div className="relative p-3 before:absolute before:bottom-3 before:left-0 before:top-3 before:w-px before:bg-ink/10">
