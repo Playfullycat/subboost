@@ -485,4 +485,67 @@ describe("createNodeActions", () => {
       listenerPorts: {},
     });
   });
+
+  it("keeps per-source region sub-groups synced when removing, restoring, renaming, bulk-renaming, or clearing nodes", () => {
+    const { actions, getState } = createHarness({
+      sources: [
+        {
+          id: "s1",
+          type: "url",
+          content: "https://example.com/sub",
+          remark: "赔钱",
+          standaloneGroup: true,
+          regionGroups: true,
+        },
+      ],
+      nodes: [
+        node("🇺🇸 US-01", { _originName: "US-01", _sourceIds: ["s1"] }),
+        node("Relay-01", { _originName: "Relay-01", _sourceIds: ["s1"] }),
+      ],
+      customProxyGroups: [
+        { id: "source-group:s1", sourceId: "s1", name: "📦 赔钱", emoji: "📦", groupType: "select" },
+        { id: "source-region-group:s1:us", sourceId: "s1", sourceRegion: "us", name: "🇺🇸 赔钱-美国", emoji: "🇺🇸", groupType: "url-test" },
+        { id: "source-region-group:s1:other", sourceId: "s1", sourceRegion: "other", name: "🌐 赔钱-其他", emoji: "🌐", groupType: "url-test" },
+      ],
+    });
+
+    actions.removeNode("🇺🇸 US-01");
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+      "🌐 赔钱-其他",
+    ]);
+
+    actions.restoreDeletedNode("US-01");
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+      "🇺🇸 赔钱-美国",
+      "🌐 赔钱-其他",
+    ]);
+
+    actions.renameNode("Relay-01", "🇯🇵 Tokyo-01");
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+      "🇺🇸 赔钱-美国",
+      "🇯🇵 赔钱-日本",
+    ]);
+
+    actions.restoreNodeName("🇯🇵 Tokyo-01");
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+      "🇺🇸 赔钱-美国",
+      "🌐 赔钱-其他",
+    ]);
+
+    actions.bulkRenameNodes([{ oldName: "Relay-01", newName: "🇷🇺 Moscow-01" }]);
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+      "🇺🇸 赔钱-美国",
+      "🇷🇺 赔钱-俄罗斯",
+    ]);
+
+    actions.clearNodes();
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+    ]);
+  });
 });

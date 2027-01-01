@@ -7,11 +7,14 @@ import { resolvePersistedCnIpNoResolve } from "@subboost/core/rules/cn-ip-rule";
 import { migrateLegacyDefaultBaseConfigYaml } from "@subboost/core/config/defaults";
 import { migrateLegacyRuleProviderBaseUrl } from "@subboost/core/rules/metadata";
 import type { EditingSubscriptionLoaderOptions } from "./editing-subscription-types";
+import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-groups";
 import { normalizePersistedRuleOrder } from "@subboost/core/generator/rules";
+import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
 import { ensureCustomRulesHaveIds } from "@subboost/core/rules/custom-rule-utils";
 import { normalizeRuleModelFromConfig } from "@subboost/core/rules/rule-model";
 import { resolveProxyGroupAdvancedModeEnabled } from "@subboost/core/proxy-group-advanced-mode";
 import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
+import { isSourceBoundProxyGroup, syncSourceProxyGroups } from "@subboost/core/subscription/source-proxy-group";
 import { tryNormalizeSubscriptionUrlInput } from "@subboost/core/subscription/url-input";
 import {
   hasSubscriptionUserInfo,
@@ -20,6 +23,7 @@ import {
 } from "@subboost/core/subscription/subscription-userinfo";
 import {
   normalizeNodeNameFilterConfig,
+  resolveNodeNameFilter,
   type NodeNameFilterConfig,
 } from "@subboost/core/subscription/node-name-filter";
 import { useConfigStore } from "@subboost/ui/store/config-store";
@@ -191,9 +195,11 @@ export function useEditingSubscriptionLoader({
               const lastParsedContent = (item as any).lastParsedContent;
               const rawRemark = (item as any).remark;
               const rawStandaloneGroup = (item as any).standaloneGroup;
+              const rawRegionGroups = (item as any).regionGroups;
               const tag = (item as any).tag;
               const nameTemplate = (item as any).nameTemplate;
               const useProxyProviders = (item as any).useProxyProviders;
+              const userAgent = (item as any).userAgent;
               const userinfoUrl = (item as any).userinfoUrl;
               const userinfoUserAgent = (item as any).userinfoUserAgent;
               const subscriptionUserInfo = normalizeSubscriptionUserInfo((item as any).subscriptionUserInfo);
@@ -219,10 +225,15 @@ export function useEditingSubscriptionLoader({
                     : undefined,
                 remark: typeof rawRemark === "string" && rawRemark.trim() ? rawRemark.trim() : undefined,
                 standaloneGroup: rawStandaloneGroup === true ? true : undefined,
+                regionGroups: rawRegionGroups === true ? true : undefined,
                 tag: typeof tag === "string" && tag.trim() ? tag.trim() : undefined,
                 nameTemplate: typeof nameTemplate === "string" && nameTemplate.trim() ? nameTemplate.trim() : undefined,
                 subscriptionUserInfo: hasSubscriptionUserInfo(subscriptionUserInfo) ? subscriptionUserInfo : undefined,
                 useProxyProviders: t === "url" && useProxyProviders === true ? true : undefined,
+                userAgent:
+                  t === "url" && typeof userAgent === "string" && userAgent.trim()
+                    ? userAgent.trim()
+                    : undefined,
                 userinfoUrl: normalizedUserinfoUrl,
                 userinfoUserAgent:
                   t === "url" && typeof userinfoUserAgent === "string" && userinfoUserAgent.trim()
@@ -242,10 +253,12 @@ export function useEditingSubscriptionLoader({
               lastParsedContent?: string;
               remark?: string;
               standaloneGroup?: boolean;
+              regionGroups?: boolean;
               tag?: string;
               nameTemplate?: string;
               subscriptionUserInfo?: SubscriptionUserInfo;
               useProxyProviders?: boolean;
+              userAgent?: string;
               userinfoUrl?: string;
               userinfoUserAgent?: string;
               lastParsedTag?: string;
@@ -310,10 +323,14 @@ export function useEditingSubscriptionLoader({
               ...(lastParsedContent ? { lastParsedContent } : {}),
               ...(typeof s.remark === "string" && s.remark.trim() ? { remark: s.remark.trim() } : {}),
               ...(s.standaloneGroup === true ? { standaloneGroup: true } : {}),
+              ...(s.regionGroups === true ? { regionGroups: true } : {}),
               ...(typeof s.tag === "string" && s.tag.trim() ? { tag: s.tag.trim() } : {}),
               ...(typeof s.nameTemplate === "string" && s.nameTemplate.trim() ? { nameTemplate: s.nameTemplate.trim() } : {}),
               ...(hasSubscriptionUserInfo(s.subscriptionUserInfo) ? { subscriptionUserInfo: s.subscriptionUserInfo } : {}),
               ...(s.type === "url" && s.useProxyProviders ? { useProxyProviders: true } : {}),
+              ...(s.type === "url" && typeof s.userAgent === "string" && s.userAgent.trim()
+                ? { userAgent: s.userAgent.trim() }
+                : {}),
               ...(s.type === "url" && typeof s.userinfoUrl === "string" && s.userinfoUrl.trim()
                 ? { userinfoUrl: tryNormalizeSubscriptionUrlInput(s.userinfoUrl) ?? s.userinfoUrl.trim() }
                 : {}),
@@ -417,9 +434,40 @@ export function useEditingSubscriptionLoader({
             })()
           : [];
         const hiddenProxyGroupSetFromCfg = new Set(hiddenProxyGroupsFromCfg);
+        const nodeNameFilterFromCfg: NodeNameFilterConfig =
+          normalizeNodeNameFilterConfig(cfg.nodeNameFilter);
         const customRulesFromCfg = ensureCustomRulesHaveIds(Array.isArray(cfg.customRules) ? (cfg.customRules as any[]) : []);
         const ruleModelFromCfg = normalizeRuleModelFromConfig(cfg);
-        const customProxyGroupsFromCfg = ruleModelFromCfg.customProxyGroups;
+        const dialerProxyGroupsFromCfg = Array.isArray(cfg.dialerProxyGroups) ? (cfg.dialerProxyGroups as any[]) : [];
+        const proxyGroupNameOverridesFromCfg =
+          cfg.proxyGroupNameOverrides && typeof cfg.proxyGroupNameOverrides === "object"
+            ? (cfg.proxyGroupNameOverrides as Record<string, unknown>)
+            : null;
+        const normalizedProxyGroupNameOverrides = proxyGroupNameOverridesFromCfg
+          ? (Object.fromEntries(
+              Object.entries(proxyGroupNameOverridesFromCfg)
+                .filter(([, v]) => typeof v === "string")
+                .map(([k, v]) => [k, v as string])
+            ) as Record<string, string>)
+          : initialState.proxyGroupNameOverrides;
+        const shouldSyncLoadedSourceGroups =
+          rebuiltSourcesWithStatus.some((s) => s.standaloneGroup === true || s.regionGroups === true) ||
+          ruleModelFromCfg.customProxyGroups.some(isSourceBoundProxyGroup);
+        const customProxyGroupsFromCfg = shouldSyncLoadedSourceGroups
+          ? syncSourceProxyGroups({
+              sources: rebuiltSourcesWithStatus,
+              customProxyGroups: ruleModelFromCfg.customProxyGroups,
+              nodes: resolveNodeNameFilter(hydratedNodes, nodeNameFilterFromCfg).effectiveNodes,
+              reservedGroupNames: [
+                ...PROXY_GROUP_MODULES.map((module) =>
+                  resolveProxyGroupModuleName(module, normalizedProxyGroupNameOverrides[module.id])
+                ),
+                ...dialerProxyGroupsFromCfg
+                  .map((group) => (typeof group?.name === "string" ? group.name.trim() : ""))
+                  .filter(Boolean),
+              ],
+            }).customProxyGroups
+          : ruleModelFromCfg.customProxyGroups;
         const customRuleSetsFromCfg = ruleModelFromCfg.customRuleSets;
         const builtinRuleEditsFromCfg = ruleModelFromCfg.builtinRuleEdits;
         const proxyGroupAdvancedFromCfg =
@@ -430,11 +478,6 @@ export function useEditingSubscriptionLoader({
                   .filter(([id, advanced]) => id && Object.keys(advanced).length > 0),
               )
             : {};
-        const dialerProxyGroupsFromCfg = Array.isArray(cfg.dialerProxyGroups) ? (cfg.dialerProxyGroups as any[]) : [];
-        const proxyGroupNameOverridesFromCfg =
-          cfg.proxyGroupNameOverrides && typeof cfg.proxyGroupNameOverrides === "object"
-            ? (cfg.proxyGroupNameOverrides as Record<string, unknown>)
-            : null;
         const proxyGroupOrderFromCfg = Array.isArray((cfg as any).proxyGroupOrder)
           ? (() => {
               const out: string[] = [];
@@ -518,8 +561,6 @@ export function useEditingSubscriptionLoader({
           typeof cfg.appliedTemplateId === "string" && cfg.appliedTemplateId.trim()
             ? (cfg.appliedTemplateId as string)
             : null;
-        const nodeNameFilterFromCfg: NodeNameFilterConfig =
-          normalizeNodeNameFilterConfig(cfg.nodeNameFilter);
         const proxyGroupAdvancedModeEnabledFromCfg = resolveProxyGroupAdvancedModeEnabled({
           proxyGroupAdvancedModeEnabled: (cfg as any).proxyGroupAdvancedModeEnabled,
           customProxyGroups: customProxyGroupsFromCfg,

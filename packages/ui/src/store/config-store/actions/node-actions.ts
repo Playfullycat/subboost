@@ -2,7 +2,22 @@ import type { ParsedNode } from "@subboost/core/types/node";
 import { formatNodeNameFromTemplate } from "@subboost/core/node-name-template";
 import type { ConfigActions } from "../definitions";
 import { makeUniqueName } from "../definitions";
-import type { GetState, SetAndGenerateConfig, SetState } from "../store-types";
+import type { GetState, SetAndGenerateConfig, SetState, StoreState } from "../store-types";
+import { syncStoreWithSources } from "./source-group-sync";
+
+function withSyncedRegionGroups(
+  state: StoreState,
+  basePatch: Partial<StoreState> & { nodes: ParsedNode[] }
+): Partial<StoreState> {
+  if (!state.sources.some((source) => source.regionGroups === true)) {
+    return basePatch;
+  }
+  const nextState: StoreState = { ...state, ...basePatch };
+  const { patch } = syncStoreWithSources(nextState, state.sources, {
+    nodes: basePatch.nodes,
+  });
+  return { ...basePatch, ...patch };
+}
 
 type NodeActions = Pick<
   ConfigActions,
@@ -25,14 +40,20 @@ export function createNodeActions(
 ): NodeActions {
   return {
     clearNodes: () => {
-      set({
-        nodes: [],
-        deletedNodeNames: [],
-        deletedNodes: [],
-        parseErrors: [],
-        generatedYaml: "",
-        generatedYamlError: null,
-        listenerPorts: {},
+      set((state) => {
+        const regionPatch = state.sources.some((source) => source.regionGroups === true)
+          ? syncStoreWithSources(state, state.sources, { nodes: [] }).patch
+          : undefined;
+        return {
+          ...regionPatch,
+          nodes: [],
+          deletedNodeNames: [],
+          deletedNodes: [],
+          parseErrors: [],
+          generatedYaml: "",
+          generatedYamlError: null,
+          listenerPorts: {},
+        };
       });
     },
 
@@ -80,7 +101,7 @@ export function createNodeActions(
         ];
         const { [name]: _removed, ...restPorts } = state.listenerPorts;
 
-        return {
+        return withSyncedRegionGroups(state, {
           nodes: state.nodes.filter((n) => n.name !== name),
           deletedNodeNames: Array.from(deleted),
           deletedNodes,
@@ -90,7 +111,7 @@ export function createNodeActions(
             relayNodes: g.relayNodes.filter((n) => n !== name),
             targetNodes: g.targetNodes.filter((n) => n !== name),
           })),
-        };
+        });
       });
     },
 
@@ -163,13 +184,13 @@ export function createNodeActions(
           };
         });
 
-        return {
+        return withSyncedRegionGroups(state, {
           nodes: nextNodes,
           deletedNodeNames: nextDeletedNodeNames,
           deletedNodes: remainingDeletedNodes,
           listenerPorts: nextListenerPorts,
           dialerProxyGroups: nextDialerProxyGroups,
-        };
+        });
       });
     },
 
@@ -223,7 +244,7 @@ export function createNodeActions(
           return out;
         };
 
-        return {
+        return withSyncedRegionGroups(state, {
           nodes: state.nodes.map((n) => {
             if (n.name !== nodeName) return n;
             const rec = n as unknown as Record<string, unknown>;
@@ -240,7 +261,7 @@ export function createNodeActions(
             relayNodes: replaceName(g.relayNodes),
             targetNodes: replaceName(g.targetNodes),
           })),
-        };
+        });
       });
     },
 
@@ -322,7 +343,7 @@ export function createNodeActions(
           }
           return out;
         };
-        return {
+        return withSyncedRegionGroups(state, {
           nodes: state.nodes.map((n) => {
             if (n.name !== oldName) return n;
             const record = n as unknown as Record<string, unknown>;
@@ -343,7 +364,7 @@ export function createNodeActions(
             relayNodes: replaceName(g.relayNodes),
             targetNodes: replaceName(g.targetNodes),
           })),
-        };
+        });
       });
     },
 
@@ -424,11 +445,11 @@ export function createNodeActions(
           targetNodes: replaceName(g.targetNodes),
         }));
 
-        return {
+        return withSyncedRegionGroups(state, {
           nodes: nextNodes,
           listenerPorts: nextListenerPorts,
           dialerProxyGroups: nextDialerProxyGroups,
-        };
+        });
       });
     },
 

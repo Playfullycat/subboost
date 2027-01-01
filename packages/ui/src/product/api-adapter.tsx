@@ -8,6 +8,7 @@ import { readJsonResponse } from "./client-response";
 
 export type SourceImportRequest = {
   url: string;
+  userAgent?: string;
   userinfoUrl?: string;
   userinfoUserAgent?: string;
 };

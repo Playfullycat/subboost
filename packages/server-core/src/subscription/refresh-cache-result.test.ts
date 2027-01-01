@@ -312,4 +312,134 @@ describe("prepareRefreshCacheResult", () => {
       })
     ).toThrow("节点名称过滤配置无效");
   });
+
+  it("dynamically adds and prunes per-source region sub-groups from filtered upstream nodes during server refresh", () => {
+    const refreshedNodes: ParsedNode[] = [
+      { ...node, name: "🇺🇸 US-01", _originName: "🇺🇸 US-01", _sourceIds: ["s1"] } as ParsedNode,
+      { ...node, name: "🇷🇺 RU-01", _originName: "🇷🇺 RU-01", _sourceIds: ["s1"] } as ParsedNode,
+      { ...node, name: "🇯🇵 JP-Excluded", _originName: "🇯🇵 JP-Excluded", _sourceIds: ["s1"] } as ParsedNode,
+    ];
+
+    const result = prepareRefreshCacheResult({
+      config: {
+        enabledGroups: ["select", "auto", "ai", "final"],
+        proxyGroupNameOverrides: { ai: "AI Labs" },
+        nodeNameFilter: {
+          enabled: true,
+          excludeRegexes: ["JP-Excluded"],
+        },
+        dialerProxyGroups: [
+          {
+            id: "d1",
+            name: "🇷🇺 赔钱-俄罗斯",
+            type: "select",
+            relayNodes: ["DIRECT"],
+            targetNodes: [],
+          },
+        ],
+        customProxyGroups: [
+          {
+            id: "source-group:s1",
+            sourceId: "s1",
+            name: "📦 赔钱",
+            emoji: "📦",
+            memberSource: "filtered-nodes",
+            includeInGroupMembers: true,
+            groupType: "select",
+          },
+          {
+            id: "source-region-group:s1:hk",
+            sourceId: "s1",
+            sourceRegion: "hk",
+            name: "🇭🇰 赔钱-香港",
+            emoji: "🇭🇰",
+            memberSource: "filtered-nodes",
+            includeInGroupMembers: true,
+            groupType: "url-test",
+          },
+          {
+            id: "user-custom",
+            name: "🧩 用户组",
+            emoji: "🧩",
+            groupType: "select",
+          },
+        ],
+      },
+      snapshot: snapshot({
+        nodes: refreshedNodes,
+        savedSources: [
+          {
+            id: "s1",
+            type: "url",
+            content: "https://example.com/sub",
+            remark: "赔钱",
+            standaloneGroup: true,
+            regionGroups: true,
+          },
+        ],
+      }),
+      maxNodesPerSubscription: 50,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.refreshedConfig.customProxyGroups).toEqual([
+      expect.objectContaining({
+        id: "source-group:s1",
+        sourceId: "s1",
+        name: "📦 赔钱",
+      }),
+      expect.objectContaining({
+        id: "source-region-group:s1:us",
+        sourceId: "s1",
+        sourceRegion: "us",
+        name: "🇺🇸 赔钱-美国",
+      }),
+      expect.objectContaining({
+        id: "source-region-group:s1:ru",
+        sourceId: "s1",
+        sourceRegion: "ru",
+        name: "🇷🇺 赔钱-俄罗斯 (2)",
+      }),
+      expect.objectContaining({
+        id: "user-custom",
+        name: "🧩 用户组",
+      }),
+    ]);
+    expect(result.generatedYaml).toContain("🇺🇸 赔钱-美国");
+    expect(result.generatedYaml).toContain("🇷🇺 赔钱-俄罗斯 (2)");
+    expect(result.generatedYaml).not.toContain("🇭🇰 赔钱-香港");
+    expect(result.generatedYaml).not.toContain("赔钱-日本");
+
+    const prunedOrphanSourceGroup = prepareRefreshCacheResult({
+      config: {
+        dialerProxyGroups: [null, { id: "nameless" }],
+        customProxyGroups: [
+          {
+            id: "source-region-group:s1:us",
+            sourceId: "s1",
+            sourceRegion: "us",
+            name: "🇺🇸 赔钱-美国",
+            emoji: "🇺🇸",
+            groupType: "url-test",
+          },
+        ],
+      },
+      snapshot: snapshot({
+        nodes: refreshedNodes,
+        savedSources: [
+          {
+            id: "s1",
+            type: "url",
+            content: "https://example.com/sub",
+          },
+        ],
+      }),
+      maxNodesPerSubscription: 50,
+    });
+    expect(prunedOrphanSourceGroup.ok).toBe(true);
+    if (prunedOrphanSourceGroup.ok) {
+      expect(prunedOrphanSourceGroup.refreshedConfig.customProxyGroups).toEqual([]);
+    }
+  });
 });

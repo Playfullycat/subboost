@@ -358,6 +358,7 @@ export function useSubscriptionLink({
                       : s.content,
                   ...(typeof s.remark === "string" && s.remark.trim() ? { remark: s.remark.trim() } : {}),
                   ...(s.standaloneGroup === true ? { standaloneGroup: true } : {}),
+                  ...(s.regionGroups === true ? { regionGroups: true } : {}),
                   ...(typeof s.tag === "string" && s.tag.trim() ? { tag: s.tag.trim() } : {}),
                   nameTemplate:
                     typeof s.nameTemplate === "string" && s.nameTemplate.trim()
@@ -367,6 +368,9 @@ export function useSubscriptionLink({
                     ? { subscriptionUserInfo: sourceSubscriptionUserInfo }
                     : {}),
                   ...(s.type === "url" && s.useProxyProviders ? { useProxyProviders: true } : {}),
+                  ...(s.type === "url" && typeof s.userAgent === "string" && s.userAgent.trim()
+                    ? { userAgent: s.userAgent.trim() }
+                    : {}),
                   ...(s.type === "url" && typeof s.userinfoUrl === "string" && s.userinfoUrl.trim()
                     ? { userinfoUrl: tryNormalizeSubscriptionUrlInput(s.userinfoUrl) ?? s.userinfoUrl.trim() }
                     : {}),

@@ -94,6 +94,7 @@ describe("config store definitions", () => {
 
     await expect(
       fetchUrlContentInBrowser(" https://example.com/sub ", {
+        userAgent: " clash-verge/v2.5.2 ",
         userinfoUrl: "https://example.com/userinfo",
         userinfoUserAgent: " Clash.Meta ",
       })
@@ -111,8 +112,14 @@ describe("config store definitions", () => {
     });
     expect(mocks.importSource).toHaveBeenCalledWith({
       url: "https://example.com/sub",
+      userAgent: "clash-verge/v2.5.2",
       userinfoUrl: "https://example.com/userinfo",
       userinfoUserAgent: "Clash.Meta",
+    });
+
+    await fetchUrlContentInBrowser("https://example.com/sub", { userAgent: "   " });
+    expect(mocks.importSource).toHaveBeenLastCalledWith({
+      url: "https://example.com/sub",
     });
   });
 

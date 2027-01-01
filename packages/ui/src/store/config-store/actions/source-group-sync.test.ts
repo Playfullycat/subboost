@@ -631,4 +631,66 @@ describe("syncStoreWithSources", () => {
       groupType: "select",
     });
   });
+
+  it("syncs region sub-groups from effectiveNodes and backfills legacy prefix-only region groups", () => {
+    const nodes = [
+      {
+        name: "🇺🇸 US-01",
+        _originName: "🇺🇸 US-01",
+        _sourceIds: ["s1"],
+        type: "ss",
+        server: "us.example.com",
+        port: 443,
+        cipher: "aes-128-gcm",
+        password: "p",
+      } as any,
+      {
+        name: "🇯🇵 JP-Filtered",
+        _originName: "🇯🇵 JP-Filtered",
+        _sourceIds: ["s1"],
+        type: "ss",
+        server: "jp.example.com",
+        port: 443,
+        cipher: "aes-128-gcm",
+        password: "p",
+      } as any,
+    ];
+
+    const state = buildState({
+      sources: [src({ id: "s1", remark: "赔钱", regionGroups: true })],
+      nodes,
+      customProxyGroups: [
+        {
+          id: "source-region-group:s1:us",
+          sourceId: "s1",
+          name: "🇺🇸 赔钱-美国",
+          emoji: "🇺🇸",
+          groupType: "url-test",
+        },
+      ],
+    });
+
+    const backfilled = syncStoreWithSources(state, state.sources, {
+      nodeNameFilter: { enabled: true, excludeRegexes: ["JP-Filtered"] },
+    });
+    expect(backfilled.changedGroups).toBe(true);
+    expect(backfilled.patch.customProxyGroups).toEqual([
+      expect.objectContaining({
+        id: "source-region-group:s1:us",
+        sourceId: "s1",
+        sourceRegion: "us",
+        name: "🇺🇸 赔钱-美国",
+      }),
+    ]);
+
+    const steadyState = buildState({
+      ...state,
+      nodeNameFilter: { enabled: true, excludeRegexes: ["JP-Filtered"] },
+      customProxyGroups: backfilled.patch.customProxyGroups!,
+    });
+    expect(syncStoreWithSources(steadyState, steadyState.sources)).toEqual({
+      changedGroups: false,
+      patch: { sources: steadyState.sources },
+    });
+  });
 });

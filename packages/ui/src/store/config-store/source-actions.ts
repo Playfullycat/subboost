@@ -125,12 +125,12 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
       }
 
       setAndGenerateConfig((state) => {
-        const { patch } = syncStoreWithSources(state, sources);
         const nextNodes: ParsedNode[] = [];
         for (const node of state.nodes) {
           const next = withoutNodeSourceIds(node, removed);
           if (next) nextNodes.push(next);
         }
+        const { patch } = syncStoreWithSources(state, sources, { nodes: nextNodes });
 
         const availableNames = new Set(nextNodes.map((n) => n.name));
         const nextListenerPorts: Record<string, number> = {};
@@ -195,8 +195,12 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
               return !deleted.has(origin);
             });
 
+          const nextNodes = [...existingNormalized, ...uniqueNewNodes];
+          const { patch } = syncStoreWithSources(state, state.sources, { nodes: nextNodes });
+
           return {
-            nodes: [...existingNormalized, ...uniqueNewNodes],
+            ...patch,
+            nodes: nextNodes,
             parseErrors: result.errors,
             isLoading: false,
           };
@@ -268,30 +272,38 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
               nextListenerPorts[name] = port;
             }
 
+            const nextSources = state.sources.map((s) =>
+              s.id === sourceId
+                ? {
+                    ...s,
+                    parsing: false,
+                    parsed: true,
+                    nodeCount: undefined,
+                    subscriptionUserInfo: undefined,
+                    error: undefined,
+                    errorInfo: undefined,
+                    lastParsedContent: normalizedUrl,
+                    lastParsedTag: currentTag || undefined,
+                    lastParsedNameTemplate: currentNameTemplate || undefined,
+                  }
+                : s
+            );
+            const { patch } = syncStoreWithSources(state, nextSources, { nodes: baseNodes });
             const nextDialerProxyGroups = filterDialerProxyGroupsByAvailableNames(
-              state.dialerProxyGroups, availableNames, state
+              patch.dialerProxyGroups ?? state.dialerProxyGroups,
+              availableNames,
+              {
+                ...state,
+                customProxyGroups: patch.customProxyGroups ?? state.customProxyGroups,
+              }
             );
 
             return {
+              ...patch,
               nodes: baseNodes,
               listenerPorts: nextListenerPorts,
               dialerProxyGroups: nextDialerProxyGroups,
-              sources: state.sources.map((s) =>
-                s.id === sourceId
-                  ? {
-                      ...s,
-                      parsing: false,
-                      parsed: true,
-                      nodeCount: undefined,
-                      subscriptionUserInfo: undefined,
-                      error: undefined,
-                      errorInfo: undefined,
-                      lastParsedContent: normalizedUrl,
-                      lastParsedTag: currentTag || undefined,
-                      lastParsedNameTemplate: currentNameTemplate || undefined,
-                    }
-                  : s
-              ),
+              sources: nextSources,
               parseErrors: [],
             };
           });
@@ -302,6 +314,7 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
         // 如果是 url，需要先获取内容
         if (source.type === "url") {
           const fetched = await fetchUrlContentInBrowser(source.content, {
+            ...(source.userAgent !== undefined ? { userAgent: source.userAgent } : {}),
             userinfoUrl: source.userinfoUrl,
             userinfoUserAgent: source.userinfoUserAgent,
           });
@@ -362,30 +375,38 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
             { nodes: nextNodes, renameMap: merged.renameMap }
           );
 
+          const nextSources = state.sources.map((s) =>
+            s.id === sourceId
+              ? {
+                  ...s,
+                  parsing: false,
+                  parsed: true,
+                  nodeCount: result.nodes.length,
+                  subscriptionUserInfo: hasSubscriptionUserInfo(resolvedSubscriptionUserInfo)
+                    ? resolvedSubscriptionUserInfo
+                    : undefined,
+                  error: undefined,
+                  errorInfo: undefined,
+                  lastParsedContent:
+                    source.type === "url"
+                      ? (tryNormalizeSubscriptionUrlInput(currentSourceContent) ?? currentSourceContent)
+                      : currentSourceContent,
+                  lastParsedTag: currentTag || undefined,
+                  lastParsedNameTemplate: currentNameTemplate || undefined,
+                }
+              : s
+          );
+          const { patch } = syncStoreWithSources(
+            { ...state, ...reconciledReferences },
+            nextSources,
+            { nodes: nextNodes }
+          );
+
           return {
-            nodes: nextNodes,
             ...reconciledReferences,
-            sources: state.sources.map((s) =>
-              s.id === sourceId
-                ? {
-                    ...s,
-                    parsing: false,
-                    parsed: true,
-                    nodeCount: result.nodes.length,
-                    subscriptionUserInfo: hasSubscriptionUserInfo(resolvedSubscriptionUserInfo)
-                      ? resolvedSubscriptionUserInfo
-                      : undefined,
-                    error: undefined,
-                    errorInfo: undefined,
-                    lastParsedContent:
-                      source.type === "url"
-                        ? (tryNormalizeSubscriptionUrlInput(currentSourceContent) ?? currentSourceContent)
-                        : currentSourceContent,
-                    lastParsedTag: currentTag || undefined,
-                    lastParsedNameTemplate: currentNameTemplate || undefined,
-                  }
-                : s
-            ),
+            ...patch,
+            nodes: nextNodes,
+            sources: nextSources,
             parseErrors: result.errors.map(sanitizePublicErrorText).filter((e) => e !== ""),
           };
         });
@@ -493,6 +514,7 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
           if (source.type === "url") {
             try {
               const fetched = await fetchUrlContentInBrowser(source.content, {
+                ...(source.userAgent !== undefined ? { userAgent: source.userAgent } : {}),
                 userinfoUrl: source.userinfoUrl,
                 userinfoUserAgent: source.userinfoUserAgent,
               });
@@ -667,34 +689,44 @@ export function createSourceActions(set: SetState, get: GetState, setAndGenerate
           if (typeof port !== "number" || !Number.isInteger(port)) continue;
           nextListenerPorts[name] = port;
         }
-        const nextDialerProxyGroups = filterDialerProxyGroupsByAvailableNames(state.dialerProxyGroups, availableNames, state);
+        const nextSources = state.sources.map((s) => {
+          const meta = sourceMeta.get(s.id);
+          if (!meta) return s;
+          return {
+            ...s,
+            parsed: meta.parsed,
+            parsing: false,
+            ...(typeof meta.nodeCount === "number" ? { nodeCount: meta.nodeCount } : {}),
+            ...(meta.subscriptionUserInfo ? { subscriptionUserInfo: meta.subscriptionUserInfo } : { subscriptionUserInfo: undefined }),
+            ...(meta.error ? { error: meta.error } : { error: undefined }),
+            ...(meta.errorInfo ? { errorInfo: meta.errorInfo } : { errorInfo: undefined }),
+            ...(typeof meta.lastParsedContent === "string" && meta.lastParsedContent.trim()
+              ? { lastParsedContent: meta.lastParsedContent.trim() }
+              : {}),
+            ...(typeof meta.lastParsedTag === "string" ? { lastParsedTag: meta.lastParsedTag } : {}),
+            ...(typeof meta.lastParsedNameTemplate === "string"
+              ? { lastParsedNameTemplate: meta.lastParsedNameTemplate }
+              : {}),
+          };
+        });
+        const { patch } = syncStoreWithSources(state, nextSources, { nodes: normalized });
+        const nextDialerProxyGroups = filterDialerProxyGroupsByAvailableNames(
+          patch.dialerProxyGroups ?? state.dialerProxyGroups,
+          availableNames,
+          {
+            ...state,
+            customProxyGroups: patch.customProxyGroups ?? state.customProxyGroups,
+          }
+        );
 
         return {
+          ...patch,
           nodes: normalized,
           parseErrors: allErrors,
           isLoading: false,
           listenerPorts: nextListenerPorts,
           dialerProxyGroups: nextDialerProxyGroups,
-          sources: state.sources.map((s) => {
-            const meta = sourceMeta.get(s.id);
-            if (!meta) return s;
-            return {
-              ...s,
-              parsed: meta.parsed,
-              parsing: false,
-              ...(typeof meta.nodeCount === "number" ? { nodeCount: meta.nodeCount } : {}),
-              ...(meta.subscriptionUserInfo ? { subscriptionUserInfo: meta.subscriptionUserInfo } : { subscriptionUserInfo: undefined }),
-              ...(meta.error ? { error: meta.error } : { error: undefined }),
-              ...(meta.errorInfo ? { errorInfo: meta.errorInfo } : { errorInfo: undefined }),
-              ...(typeof meta.lastParsedContent === "string" && meta.lastParsedContent.trim()
-                ? { lastParsedContent: meta.lastParsedContent.trim() }
-                : {}),
-              ...(typeof meta.lastParsedTag === "string" ? { lastParsedTag: meta.lastParsedTag } : {}),
-              ...(typeof meta.lastParsedNameTemplate === "string"
-                ? { lastParsedNameTemplate: meta.lastParsedNameTemplate }
-                : {}),
-            };
-          }),
+          sources: nextSources,
         };
       });
       importOperations.finishBatch(operation);

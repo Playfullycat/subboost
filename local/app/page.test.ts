@@ -31,12 +31,26 @@ describe("local home page adapter", () => {
     const localAdapter = adapter();
 
     mocks.readSourceImportResponse.mockResolvedValueOnce({ content: 123, headers: null, parseResult: { nodes: [] } });
-    await expect(localAdapter.productApi.sourceImport.importSource({ url: "https://example.test/sub" })).resolves.toEqual({
+    await expect(
+      localAdapter.productApi.sourceImport.importSource({
+        url: "https://example.test/sub",
+        userAgent: "clash-verge/v2.5.2",
+      })
+    ).resolves.toEqual({
       content: "",
       headers: {},
       parseResult: { nodes: [] },
     });
-    expect(fetch).toHaveBeenCalledWith("/api/source-import", expect.objectContaining({ method: "POST" }));
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/source-import",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          url: "https://example.test/sub",
+          userAgent: "clash-verge/v2.5.2",
+        }),
+      })
+    );
 
     mocks.readJsonResponse.mockResolvedValueOnce({ totalRules: "bad" });
     await expect(localAdapter.productApi.rules.getTotalRules()).resolves.toBe(0);

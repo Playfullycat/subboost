@@ -1,6 +1,7 @@
 import type { ConfigActions } from "../definitions";
 import { parseNodeNameFilterConfig } from "@subboost/core/subscription/node-name-filter";
 import type { GetState, SetAndGenerateConfig, SetState } from "../store-types";
+import { syncStoreWithSources } from "./source-group-sync";
 
 type SettingsActions = Pick<
   ConfigActions,
@@ -52,9 +53,19 @@ export function createSettingsActions(
     },
 
     setNodeNameFilter: (config) => {
-      setAndGenerateConfig(() => ({
-        nodeNameFilter: parseNodeNameFilterConfig(config),
-      }));
+      setAndGenerateConfig((state) => {
+        const nodeNameFilter = parseNodeNameFilterConfig(config);
+        if (!Array.isArray(state.sources) || !state.sources.some((source) => source.regionGroups === true)) {
+          return { nodeNameFilter };
+        }
+        const { patch } = syncStoreWithSources(state, state.sources, {
+          nodeNameFilter,
+        });
+        return {
+          ...patch,
+          nodeNameFilter,
+        };
+      });
     },
 
     setProxyGroupAdvancedModeEnabled: (value: boolean) => {

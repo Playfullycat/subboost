@@ -3,7 +3,10 @@ import { initialState } from "./definitions";
 import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-groups";
 import { safeParseJsonObject } from "@subboost/core/json";
 import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
-import { normalizeNodeNameFilterConfig } from "@subboost/core/subscription/node-name-filter";
+import {
+  normalizeNodeNameFilterConfig,
+  resolveNodeNameFilter,
+} from "@subboost/core/subscription/node-name-filter";
 import { syncSourceProxyGroups } from "@subboost/core/subscription/source-proxy-group";
 import { resolveProxyGroupAdvancedModeEnabled } from "@subboost/core/proxy-group-advanced-mode";
 import { normalizeRuleModelFromConfig } from "@subboost/core/rules/rule-model";
@@ -63,6 +66,11 @@ function sourceArray(value: unknown): SubscriptionSource[] | undefined {
     }
     const remark = typeof item.remark === "string" && item.remark.trim() ? item.remark.trim() : undefined;
     const standaloneGroup = item.standaloneGroup === true ? true : undefined;
+    const regionGroups = item.regionGroups === true ? true : undefined;
+    const userAgent =
+      item.type === "url" && typeof item.userAgent === "string" && item.userAgent.trim()
+        ? item.userAgent.trim()
+        : undefined;
     const subscriptionUserInfo = recordObject(item.subscriptionUserInfo);
     sources.push({
       id: item.id,
@@ -74,9 +82,11 @@ function sourceArray(value: unknown): SubscriptionSource[] | undefined {
       ...(typeof item.lastParsedNameTemplate === "string" ? { lastParsedNameTemplate: item.lastParsedNameTemplate } : {}),
       ...(remark ? { remark } : {}),
       ...(standaloneGroup ? { standaloneGroup } : {}),
+      ...(regionGroups ? { regionGroups } : {}),
       ...(typeof item.tag === "string" ? { tag: item.tag } : {}),
       ...(typeof item.nameTemplate === "string" ? { nameTemplate: item.nameTemplate } : {}),
       ...(typeof item.useProxyProviders === "boolean" ? { useProxyProviders: item.useProxyProviders } : {}),
+      ...(userAgent ? { userAgent } : {}),
       ...(typeof item.userinfoUrl === "string" ? { userinfoUrl: item.userinfoUrl } : {}),
       ...(typeof item.userinfoUserAgent === "string" ? { userinfoUserAgent: item.userinfoUserAgent } : {}),
       ...(typeof item.parsed === "boolean" ? { parsed: item.parsed } : {}),
@@ -119,7 +129,9 @@ function hasMeaningfulConfig(state: ConfigState): boolean {
       (source) =>
         Boolean(source.content.trim()) ||
         Boolean(source.remark?.trim()) ||
-        source.standaloneGroup === true
+        Boolean(source.userAgent?.trim()) ||
+        source.standaloneGroup === true ||
+        source.regionGroups === true
     ) ||
     state.nodes.length > 0 ||
     state.nodeNameFilter.enabled ||
@@ -217,9 +229,11 @@ function normalizeHandoffState(raw: unknown): Partial<ConfigState> | null {
   const customProxyGroups = objectArray<ConfigState["customProxyGroups"][number]>(raw.customProxyGroups);
   if (customProxyGroups || ruleModel.customProxyGroups.length > 0) out.customProxyGroups = ruleModel.customProxyGroups;
   if (out.sources) {
+    const effectiveNodes = resolveNodeNameFilter(out.nodes ?? [], out.nodeNameFilter).effectiveNodes;
     const synced = syncSourceProxyGroups({
       sources: out.sources,
       customProxyGroups: out.customProxyGroups ?? [],
+      nodes: effectiveNodes,
       reservedGroupNames: [
         ...PROXY_GROUP_MODULES.map((module) =>
           resolveProxyGroupModuleName(module, out.proxyGroupNameOverrides?.[module.id])

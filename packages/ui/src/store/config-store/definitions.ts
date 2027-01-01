@@ -73,12 +73,14 @@ export interface SubscriptionSource {
   lastParsedNameTemplate?: string;
   remark?: string;
   standaloneGroup?: boolean;
+  regionGroups?: boolean;
   // 用于区分不同机场/来源的标签（不直接参与匹配，仅用于生成节点显示名）
   tag?: string;
   // 节点命名模板：支持 {tag} / {name}
   nameTemplate?: string;
   // URL 源使用 proxy-providers 模式：不在 SubBoost 内拉取/解析节点，仅在最终配置中写入 proxy-providers 供客户端拉取
   useProxyProviders?: boolean;
+  userAgent?: string;
   // 独立的流量/到期元信息 URL（可选）
   userinfoUrl?: string;
   // 获取流量/到期元信息时使用的自定义 User-Agent（可选）
@@ -97,7 +99,7 @@ export type { CustomProxyGroup };
 
 export async function fetchUrlContentInBrowser(
   url: string,
-  options?: { userinfoUrl?: string; userinfoUserAgent?: string }
+  options?: { userAgent?: string; userinfoUrl?: string; userinfoUserAgent?: string }
 ): Promise<{
   content: string;
   headers: Record<string, string>;
@@ -127,6 +129,9 @@ export async function fetchUrlContentInBrowser(
 
     const data = await sourceImport.importSource({
       url: normalizedUrl,
+      ...(typeof options?.userAgent === "string" && options.userAgent.trim()
+        ? { userAgent: options.userAgent.trim() }
+        : {}),
       ...(normalizedUserinfoUrl ? { userinfoUrl: normalizedUserinfoUrl } : {}),
       ...(typeof options?.userinfoUserAgent === "string" && options.userinfoUserAgent.trim()
         ? { userinfoUserAgent: options.userinfoUserAgent.trim() }

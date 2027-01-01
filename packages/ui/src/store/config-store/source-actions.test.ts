@@ -1007,4 +1007,58 @@ describe("createSourceActions", () => {
     expect(nonErrProviderHarness.getState().sources[0].error).toBe("未知错误");
   });
 
+  it("forwards per-source userAgent and syncs region sub-groups across parseSingleSource, useProxyProviders, and parseContent", async () => {
+    mocks.fetchUrlContentInBrowser.mockResolvedValueOnce({
+      content: "ignored",
+      headers: {},
+      parseResult: parseResult([node("🇺🇸 US-01"), node("🇭🇰 HK-01")]),
+    });
+    const { actions, getState } = createHarness({
+      sources: [
+        source({
+          id: "s1",
+          type: "url",
+          content: "https://example.com/sub",
+          remark: "赔钱",
+          standaloneGroup: true,
+          regionGroups: true,
+          userAgent: "clash-verge/v2.5.2",
+        }),
+      ],
+    });
+
+    await actions.parseSingleSource("s1");
+
+    expect(mocks.fetchUrlContentInBrowser).toHaveBeenCalledWith("https://example.com/sub", {
+      userAgent: "clash-verge/v2.5.2",
+      userinfoUrl: undefined,
+      userinfoUserAgent: undefined,
+    });
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+      "🇺🇸 赔钱-美国",
+      "🇭🇰 赔钱-香港",
+    ]);
+
+    mocks.parseSubscription.mockReturnValueOnce(
+      parseResult([node("🇷🇺 RU-01", { _sourceIds: ["s1"] })])
+    );
+    actions.parseContent("ss://ru");
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+      "🇺🇸 赔钱-美国",
+      "🇭🇰 赔钱-香港",
+      "🇷🇺 赔钱-俄罗斯",
+    ]);
+
+    actions.setSources([
+      {
+        ...getState().sources[0],
+        useProxyProviders: true,
+      },
+    ]);
+    await actions.parseSingleSource("s1");
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual(["📦 赔钱"]);
+  });
+
 });

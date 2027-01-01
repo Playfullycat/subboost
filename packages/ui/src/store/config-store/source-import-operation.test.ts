@@ -12,6 +12,7 @@ it("invalidates imports across editor sessions even when source IDs and content 
   expect(guard.isSingleCurrent([source], single)).toBe(false);
   const batch = guard.startBatch([source]);
   expect(guard.isBatchCurrent([source], batch)).toBe(true);
+  expect(guard.isBatchCurrent([{ ...source, userAgent: "mihomo/1.19.24" }], batch)).toBe(false);
   revision++;
   expect(guard.isBatchCurrent([source], batch)).toBe(false);
 });

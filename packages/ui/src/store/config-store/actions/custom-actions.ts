@@ -5,7 +5,11 @@ import {
 } from "@subboost/core/rules/custom-rule-utils";
 import { buildGeneratedRuleEntries, hasFullRuleOrderKeys } from "@subboost/core/generator/rules";
 import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
-import { getSourceIdFromProxyGroup } from "@subboost/core/subscription/source-proxy-group";
+import {
+  getSourceIdFromProxyGroup,
+  isSourceRegionProxyGroup,
+  isSourceStandaloneProxyGroup,
+} from "@subboost/core/subscription/source-proxy-group";
 import type { ConfigActions } from "../definitions";
 import type { GetState, SetAndGenerateConfig, SetState } from "../store-types";
 import { getGeneratedPolicyTargetContext } from "../generated-policy-targets";
@@ -15,6 +19,7 @@ import {
   retargetBuiltinRuleEdits,
   ruleTargetMatchesContainer,
 } from "./proxy-group-rule-set-helpers";
+import { syncStoreWithSources } from "./source-group-sync";
 
 type CustomActions = Pick<
   ConfigActions,
@@ -148,9 +153,18 @@ export function createCustomActions(
         const removedGroup = state.customProxyGroups.find((g) => g.id === id);
         if (!removedGroup) return state;
         const boundSourceId = getSourceIdFromProxyGroup(removedGroup);
-        const nextSources = boundSourceId
+        if (isSourceRegionProxyGroup(removedGroup) && boundSourceId) {
+          const nextSources = state.sources.map((s) =>
+            s.id.trim() === boundSourceId && s.regionGroups
+              ? { ...s, regionGroups: false }
+              : s,
+          );
+          return syncStoreWithSources(state, nextSources).patch;
+        }
+        const standaloneSourceId = isSourceStandaloneProxyGroup(removedGroup) ? boundSourceId : null;
+        const nextSources = standaloneSourceId
           ? state.sources.map((s) =>
-              s.id.trim() === boundSourceId && s.standaloneGroup
+              s.id.trim() === standaloneSourceId && s.standaloneGroup
                 ? { ...s, standaloneGroup: false }
                 : s,
             )
@@ -179,7 +193,7 @@ export function createCustomActions(
           (binding) => !(binding && binding.target && binding.target.kind === "custom" && binding.target.id === id),
         );
         return {
-          ...(boundSourceId ? { sources: nextSources } : {}),
+          ...(standaloneSourceId ? { sources: nextSources } : {}),
           customProxyGroups: nextCustomProxyGroups,
           customRules: nextCustomRules,
           customRuleSets: nextCustomRuleSets,
@@ -201,7 +215,9 @@ export function createCustomActions(
     updateCustomProxyGroup: (id: string, group: Partial<CustomProxyGroup>) => {
       setAndGenerateConfig((state) => {
         const prevGroup = state.customProxyGroups.find((g) => g.id === id);
-        const boundSourceId = getSourceIdFromProxyGroup(prevGroup);
+        const boundSourceId = isSourceStandaloneProxyGroup(prevGroup)
+          ? getSourceIdFromProxyGroup(prevGroup)
+          : null;
         const nextSources =
           prevGroup && boundSourceId && typeof group.name === "string"
             ? (() => {

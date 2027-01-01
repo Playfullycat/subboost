@@ -1071,4 +1071,146 @@ describe("useEditingSubscriptionLoader", () => {
       },
     ]);
   });
+
+  it("hydrates userAgent, regionGroups, and sourceRegion, syncs region sub-groups from effectiveNodes on load, and tracks dirty edits", async () => {
+    useUIStore.setState({ savedDraftSignature: null, unappliedInputCount: 0 });
+    resetStoreState();
+    const options = makeOptions({
+      setStoreSources: vi.fn((sources) => {
+        mocks.bag.storeState = { ...mocks.bag.storeState, sources };
+      }),
+      loadSubscription: vi.fn(async () =>
+        response(200, {
+          subscription: {
+            id: "sub-regions",
+            token: "token-regions",
+            name: "Regions Saved",
+            urls: ["https://one.example/sub"],
+            nodes: [
+              node("🇺🇸 US-01", { _sourceIds: ["s1"] }),
+              node("🇷🇺 RU-01", { _sourceIds: ["s1"] }),
+              node("🇯🇵 JP-Filtered", { _sourceIds: ["s1"] }),
+            ],
+            config: {
+              nodeNameFilter: {
+                enabled: true,
+                excludeRegexes: ["JP-Filtered"],
+              },
+              sources: [
+                {
+                  id: "s1",
+                  type: "url",
+                  content: "https://one.example/sub",
+                  remark: "赔钱",
+                  standaloneGroup: true,
+                  regionGroups: true,
+                  userAgent: "  clash-verge/v2.5.2  ",
+                },
+                {
+                  id: "s2",
+                  type: "yaml",
+                  content: "proxies: []",
+                  regionGroups: true,
+                  userAgent: "ignored-non-url",
+                },
+              ],
+              dialerProxyGroups: [
+                {
+                  id: "d1",
+                  name: "🇺🇸 赔钱-美国",
+                  type: "select",
+                  relayNodes: ["DIRECT"],
+                  targetNodes: [],
+                },
+              ],
+              customProxyGroups: [
+                {
+                  id: "source-region-group:s1:us",
+                  sourceId: "s1",
+                  sourceRegion: "us",
+                  name: "🇺🇸 赔钱-美国",
+                  emoji: "🇺🇸",
+                  groupType: "fallback",
+                },
+                {
+                  id: "source-region-group:s1:jp",
+                  sourceId: "s1",
+                  sourceRegion: "jp",
+                  name: "🇯🇵 赔钱-日本",
+                  emoji: "🇯🇵",
+                  groupType: "url-test",
+                },
+              ],
+            },
+          },
+        })
+      ),
+    });
+
+    useEditingSubscriptionLoader(options);
+    await flushAsync();
+
+    const restoredSources = options.setStoreSources.mock.calls[0][0];
+    expect(restoredSources[0]).toMatchObject({
+      id: "s1",
+      remark: "赔钱",
+      standaloneGroup: true,
+      regionGroups: true,
+      userAgent: "clash-verge/v2.5.2",
+    });
+    expect(restoredSources[1]).toMatchObject({
+      id: "s2",
+      regionGroups: true,
+    });
+    expect(restoredSources[1]).not.toHaveProperty("userAgent");
+
+    expect(mocks.bag.storeState.customProxyGroups).toEqual([
+      expect.objectContaining({
+        id: "source-group:s1",
+        sourceId: "s1",
+        name: "📦 赔钱",
+      }),
+      expect.objectContaining({
+        id: "source-region-group:s1:us",
+        sourceId: "s1",
+        sourceRegion: "us",
+        name: "🇺🇸 赔钱-美国 (2)",
+        groupType: "fallback",
+      }),
+      expect.objectContaining({
+        id: "source-region-group:s1:ru",
+        sourceId: "s1",
+        sourceRegion: "ru",
+        name: "🇷🇺 赔钱-俄罗斯",
+        groupType: "url-test",
+      }),
+    ]);
+
+    const savedSig = useUIStore.getState().savedDraftSignature;
+    expect(savedSig).toBe(getDraftSignature(mocks.bag.storeState));
+
+    const withChangedUa = {
+      ...mocks.bag.storeState,
+      sources: mocks.bag.storeState.sources.map((s: any) =>
+        s.id === "s1" ? { ...s, userAgent: "mihomo/1.19.24" } : s
+      ),
+    };
+    expect(getDraftSignature(withChangedUa)).not.toBe(savedSig);
+
+    const withChangedRegionGroups = {
+      ...mocks.bag.storeState,
+      sources: mocks.bag.storeState.sources.map((s: any) =>
+        s.id === "s1" ? { ...s, regionGroups: false } : s
+      ),
+    };
+    expect(getDraftSignature(withChangedRegionGroups)).not.toBe(savedSig);
+
+    const withChangedSourceRegion = {
+      ...mocks.bag.storeState,
+      customProxyGroups: mocks.bag.storeState.customProxyGroups.map((g: any, index: number) =>
+        index === 1 ? { ...g, sourceRegion: "hk" } : g
+      ),
+    };
+    expect(getDraftSignature(withChangedSourceRegion)).not.toBe(savedSig);
+  });
 });

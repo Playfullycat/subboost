@@ -429,4 +429,49 @@ describe("createSourceActions parseMultipleSources", () => {
     expect(getState().sources[0]).not.toHaveProperty("parsed");
     expect(getState().sources[1]).not.toHaveProperty("parsed");
   });
+
+  it("forwards per-source userAgent and syncs region sub-groups on parseMultipleSources", async () => {
+    mocks.fetchUrlContentInBrowser.mockResolvedValueOnce({
+      content: "url content",
+      headers: {},
+      parseResult: parseResult([node("🇺🇸 US-01"), node("Relay-01")]),
+    });
+    const sources = [
+      source({
+        id: "s1",
+        type: "url",
+        content: "https://example.com/sub",
+        remark: "赔钱",
+        standaloneGroup: true,
+        regionGroups: true,
+        userAgent: "mihomo/1.19.24",
+      }),
+    ];
+    const { actions, getState } = createHarness({
+      sources,
+      customProxyGroups: [
+        {
+          id: "source-region-group:s1:jp",
+          sourceId: "s1",
+          sourceRegion: "jp",
+          name: "🇯🇵 赔钱-日本",
+          emoji: "🇯🇵",
+          groupType: "url-test",
+        },
+      ],
+    });
+
+    await actions.parseMultipleSources(sources);
+
+    expect(mocks.fetchUrlContentInBrowser).toHaveBeenCalledWith("https://example.com/sub", {
+      userAgent: "mihomo/1.19.24",
+      userinfoUrl: undefined,
+      userinfoUserAgent: undefined,
+    });
+    expect(getState().customProxyGroups.map((g: { name: string }) => g.name)).toEqual([
+      "📦 赔钱",
+      "🇺🇸 赔钱-美国",
+      "🌐 赔钱-其他",
+    ]);
+  });
 });

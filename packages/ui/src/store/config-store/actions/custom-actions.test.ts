@@ -338,4 +338,65 @@ describe("custom config-store actions", () => {
       "module:ai:openai": { enabled: false },
     });
   });
+
+  it("unchecks regionGroups and removes all sibling region sub-groups of that source without touching standalone or other sources, and does not sync source.remark on region rename", () => {
+    const { actions, getState } = createHarness({
+      sources: [
+        {
+          id: "s1",
+          type: "url",
+          content: "https://one.example/sub",
+          remark: "赔钱",
+          standaloneGroup: true,
+          regionGroups: true,
+        },
+        {
+          id: "s2",
+          type: "url",
+          content: "https://two.example/sub",
+          remark: "专线",
+          regionGroups: true,
+        },
+      ],
+      nodes: [
+        { name: "🇺🇸 US-01", _sourceIds: ["s1"], type: "ss", server: "1.1.1.1", port: 443, cipher: "aes-128-gcm", password: "p" },
+        { name: "🇭🇰 HK-01", _sourceIds: ["s1"], type: "ss", server: "1.1.1.2", port: 443, cipher: "aes-128-gcm", password: "p" },
+        { name: "🇯🇵 JP-01", _sourceIds: ["s2"], type: "ss", server: "1.1.1.3", port: 443, cipher: "aes-128-gcm", password: "p" },
+      ],
+      customProxyGroups: [
+        { id: "source-group:s1", sourceId: "s1", name: "📦 赔钱", emoji: "📦", groupType: "select" },
+        { id: "source-region-group:s1:us", sourceId: "s1", sourceRegion: "us", name: "🇺🇸 赔钱-美国", emoji: "🇺🇸", groupType: "url-test" },
+        { id: "source-region-group:s1:hk", sourceId: "s1", sourceRegion: "hk", name: "🇭🇰 赔钱-香港", emoji: "🇭🇰", groupType: "url-test" },
+        { id: "source-region-group:s2:jp", sourceId: "s2", sourceRegion: "jp", name: "🇯🇵 专线-日本", emoji: "🇯🇵", groupType: "url-test" },
+      ],
+      customRules: [
+        rule({ id: "r-us", target: "🇺🇸 赔钱-美国" }),
+        rule({ id: "r-hk", target: { kind: "custom", id: "source-region-group:s1:hk" } }),
+        rule({ id: "r-main", target: "📦 赔钱" }),
+      ],
+    });
+
+    actions.updateCustomProxyGroup("source-region-group:s1:us", { name: "🇺🇸 赔钱-美西" });
+    expect(getState().sources[0].remark).toBe("赔钱");
+    expect(getState().customRules[0].target).toBe("🇺🇸 赔钱-美西");
+
+    actions.removeCustomProxyGroup("source-region-group:s1:us");
+    expect(getState().sources[0]).toMatchObject({
+      id: "s1",
+      remark: "赔钱",
+      standaloneGroup: true,
+      regionGroups: false,
+    });
+    expect(getState().sources[1]).toMatchObject({
+      id: "s2",
+      regionGroups: true,
+    });
+    expect(getState().customProxyGroups.map((g: { id: string }) => g.id)).toEqual([
+      "source-group:s1",
+      "source-region-group:s2:jp",
+    ]);
+    expect(getState().customRules).toEqual([
+      expect.objectContaining({ id: "r-main", target: "📦 赔钱" }),
+    ]);
+  });
 });

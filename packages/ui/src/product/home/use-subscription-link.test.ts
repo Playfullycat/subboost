@@ -905,4 +905,82 @@ describe("useSubscriptionLink", () => {
       expect.objectContaining({ flow: "update" })
     );
   });
+
+  it("persists per-source userAgent, regionGroups, and customProxyGroups sourceRegion", async () => {
+    const adapter = makeAdapter();
+    const storeSources = [
+      {
+        id: "s-url",
+        type: "url",
+        content: "https://one.example/sub",
+        remark: "赔钱",
+        standaloneGroup: true,
+        regionGroups: true,
+        userAgent: "  clash-verge/v2.5.2  ",
+      },
+      {
+        id: "s-yaml",
+        type: "yaml",
+        content: "proxies: []",
+        regionGroups: true,
+        userAgent: "ignored-for-yaml",
+      },
+      {
+        id: "s-nodes",
+        type: "nodes",
+        content: "ss://node",
+        regionGroups: false,
+        userAgent: "   ",
+      },
+    ];
+    const customProxyGroups = [
+      {
+        id: "source-region-group:s-url:us",
+        sourceId: "s-url",
+        sourceRegion: "us",
+        name: "🇺🇸 赔钱-美国",
+        emoji: "🇺🇸",
+        memberSource: "filtered-nodes",
+        includeInGroupMembers: true,
+        groupType: "url-test",
+        advanced: { sourceIds: ["s-url"], regions: ["us"] },
+      },
+    ];
+
+    let hook = useRenderedHook({
+      subscriptionAdapter: adapter,
+      storeSources,
+      customProxyGroups,
+      nodes: [],
+    });
+    hook.setSubscriptionName("Region Sub");
+    hook = useRenderedHook({
+      subscriptionAdapter: adapter,
+      storeSources,
+      customProxyGroups,
+      nodes: [],
+    });
+    await hook.handleCreateSubscription();
+
+    const savedPayload = (adapter.saveSubscription as any).mock.calls[0][0].payload;
+    expect(savedPayload.config.sources[0]).toMatchObject({
+      id: "s-url",
+      remark: "赔钱",
+      standaloneGroup: true,
+      regionGroups: true,
+      userAgent: "clash-verge/v2.5.2",
+    });
+    expect(savedPayload.config.sources[1]).toMatchObject({
+      id: "s-yaml",
+      regionGroups: true,
+    });
+    expect(savedPayload.config.sources[1]).not.toHaveProperty("userAgent");
+    expect(savedPayload.config.sources[2]).not.toHaveProperty("regionGroups");
+    expect(savedPayload.config.sources[2]).not.toHaveProperty("userAgent");
+    expect(savedPayload.config.customProxyGroups[0]).toMatchObject({
+      id: "source-region-group:s-url:us",
+      sourceId: "s-url",
+      sourceRegion: "us",
+    });
+  });
 });

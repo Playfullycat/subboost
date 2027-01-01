@@ -552,4 +552,59 @@ describe("auth config handoff", () => {
     expect(hasAuthConfigHandoff()).toBe(false);
     expect(throwingCheck.removeItem).toHaveBeenCalledWith(AUTH_CONFIG_HANDOFF_STORAGE_NAME);
   });
+
+  it("captures userAgent and regionGroups as meaningful config and syncs region sub-groups from effectiveNodes on restore", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    const uaOnlyStorage = createStorage();
+    installStorage(uaOnlyStorage);
+
+    captureAuthConfigHandoff({
+      ...structuredClone(initialState),
+      sources: [
+        { id: "1", type: "url", content: "", userAgent: "  clash-verge/v2.5.2  " },
+        { id: "2", type: "yaml", content: "", userAgent: "ignored-non-url" as never },
+      ],
+    } as any);
+    expect(hasAuthConfigHandoff()).toBe(true);
+    expect(consumeAuthConfigHandoff()?.sources).toEqual([
+      { id: "1", type: "url", content: "", userAgent: "clash-verge/v2.5.2" },
+      { id: "2", type: "yaml", content: "" },
+    ]);
+
+    const regionStorage = createStorage();
+    installStorage(regionStorage);
+    captureAuthConfigHandoff({
+      ...structuredClone(initialState),
+      sources: [
+        {
+          id: "s1",
+          type: "url",
+          content: "",
+          remark: "赔钱",
+          regionGroups: true,
+        },
+      ],
+      nodes: [
+        { name: "🇺🇸 US-01", _originName: "🇺🇸 US-01", _sourceIds: ["s1"] },
+        { name: "🇯🇵 JP-Excluded", _originName: "🇯🇵 JP-Excluded", _sourceIds: ["s1"] },
+      ],
+      nodeNameFilter: {
+        enabled: true,
+        excludeRegexes: ["JP-Excluded"],
+      },
+    } as any);
+
+    const restored = consumeAuthConfigHandoff();
+    expect(restored?.sources).toEqual([
+      { id: "s1", type: "url", content: "", remark: "赔钱", regionGroups: true },
+    ]);
+    expect(restored?.customProxyGroups).toEqual([
+      expect.objectContaining({
+        id: "source-region-group:s1:us",
+        sourceId: "s1",
+        sourceRegion: "us",
+        name: "🇺🇸 赔钱-美国",
+      }),
+    ]);
+  });
 });

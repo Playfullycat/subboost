@@ -1,6 +1,11 @@
 import { PROXY_GROUP_MODULES } from "@subboost/core/generator/proxy-groups";
 import { resolveProxyGroupModuleName } from "@subboost/core/proxy-group-name";
 import { getValidDialerRelayGroupNames } from "@subboost/core/subscription/dialer-relay-group-names";
+import {
+  normalizeNodeNameFilterConfig,
+  resolveNodeNameFilter,
+  type NodeNameFilterConfig,
+} from "@subboost/core/subscription/node-name-filter";
 import { syncSourceProxyGroups } from "@subboost/core/subscription/source-proxy-group";
 import type {
   BuiltinRuleEdits,
@@ -8,6 +13,7 @@ import type {
   ProxyGroupAdvancedConfig,
   ProxyGroupMemberRef,
 } from "@subboost/core/types/config";
+import type { ParsedNode } from "@subboost/core/types/node";
 import type { ConfigState, SubscriptionSource } from "../definitions";
 import {
   compactBuiltinRuleEdits,
@@ -163,9 +169,15 @@ function renameDialerRelayNodes(
   return changed ? next : relayNodes;
 }
 
+export interface SyncStoreWithSourcesOptions {
+  nodes?: ParsedNode[];
+  nodeNameFilter?: NodeNameFilterConfig;
+}
+
 export function syncStoreWithSources(
   state: ConfigState,
-  nextSources: SubscriptionSource[]
+  nextSources: SubscriptionSource[],
+  options?: SyncStoreWithSourcesOptions
 ): SyncStoreWithSourcesResult {
   const reservedGroupNames = [
     ...PROXY_GROUP_MODULES.map((module) =>
@@ -174,10 +186,17 @@ export function syncStoreWithSources(
     ...state.dialerProxyGroups.map((group) => group.name.trim()).filter(Boolean),
   ];
 
+  const candidateNodes = options?.nodes ?? state.nodes;
+  const effectiveNodes = resolveNodeNameFilter(
+    candidateNodes,
+    normalizeNodeNameFilterConfig(options?.nodeNameFilter ?? state.nodeNameFilter)
+  ).effectiveNodes;
+
   const synced = syncSourceProxyGroups({
     sources: nextSources,
     customProxyGroups: state.customProxyGroups,
     reservedGroupNames,
+    nodes: effectiveNodes,
   });
 
   const sameGroups =
@@ -189,7 +208,8 @@ export function syncStoreWithSources(
       return (
         group.id === prev.id &&
         group.name === prev.name &&
-        group.sourceId === prev.sourceId
+        group.sourceId === prev.sourceId &&
+        group.sourceRegion === prev.sourceRegion
       );
     });
 
@@ -282,7 +302,7 @@ export function syncStoreWithSources(
     );
     const survivingRelayNames = new Set([
       "DIRECT",
-      ...state.nodes.map((node) => node.name.trim()).filter(Boolean),
+      ...candidateNodes.map((node) => node.name.trim()).filter(Boolean),
       ...getValidDialerRelayGroupNames({
         customProxyGroups: survivingPreRenameGroups,
         enabledGroups: state.enabledProxyGroups,
