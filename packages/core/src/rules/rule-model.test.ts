@@ -85,7 +85,8 @@ describe("rule model normalization", () => {
         { id: "direct", name: "Direct", emoji: "", groupType: "direct-first" },
         { id: "reject", name: "Reject", emoji: "", groupType: "reject-first" },
         { id: "fallback", name: "Fallback", emoji: "", groupType: "fallback" },
-        { id: "url", name: "URL", emoji: "", groupType: "url-test" },
+        { id: "url", name: "URL", emoji: "", sourceId: " s1 ", sourceRegion: " BR ", groupType: "url-test" },
+        { id: "bad-region", name: "Bad Region", emoji: "", sourceRegion: "mars", groupType: "url-test" },
       ],
       customRuleSets: [
         "bad",
@@ -110,7 +111,13 @@ describe("rule model normalization", () => {
       "reject",
       "fallback",
       "url",
+      "bad-region",
     ]);
+    expect(result.customProxyGroups.find((group) => group.id === "url")).toMatchObject({
+      sourceId: "s1",
+      sourceRegion: "br",
+    });
+    expect(result.customProxyGroups.find((group) => group.id === "bad-region")).not.toHaveProperty("sourceRegion");
     expect(result.customProxyGroups.find((group) => group.id === "balance")).toMatchObject({
       strategy: "consistent-hashing",
     });

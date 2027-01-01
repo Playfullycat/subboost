@@ -506,7 +506,7 @@ describe("proxy group generator", () => {
     });
     expect(groups.find((group) => group.name.includes("AI"))).toMatchObject({
       type: "url-test",
-      proxies: [],
+      proxies: ["Node A", "Node B"],
       use: ["remote"],
     });
     expect(groups.find((group) => group.name === "🏠 私有网络")?.proxies?.slice(0, 2)).toEqual(["DIRECT", "REJECT"]);
@@ -960,5 +960,230 @@ describe("proxy group generator", () => {
       "A-1",
       "A-2",
     ]);
+  });
+
+  it("generates per-source region sub-groups without provider use, guards empty auto groups with DIRECT, and nests region sub-groups in standalone groups", () => {
+    const nodes = [
+      withNodeSourceId(node("余额 | 100GB | US"), "src-a"),
+      withNodeSourceId(node("🇺🇸 US-01"), "src-a"),
+      withNodeSourceId(node("🇭🇰 HK-01"), "src-a"),
+      withNodeSourceId(node("Relay-01"), "src-a"),
+      withNodeSourceId(node("🇺🇸 Other-US"), "src-b"),
+    ];
+
+    const groups = generateProxyGroups({
+      nodes,
+      proxyProviderNames: ["url_src-a", "url_src-c"],
+      enabledModules: ["select", "ai"],
+      ruleProviderBaseUrl: "https://rules.example.com",
+      testUrl: "https://probe.example.com/204",
+      testInterval: 60,
+      customProxyGroups: [
+        {
+          id: "source-group:src-a",
+          sourceId: "src-a",
+          name: "📦 赔钱",
+          emoji: "📦",
+          memberSource: "filtered-nodes",
+          includeInGroupMembers: true,
+          groupType: "select",
+        },
+        {
+          id: "source-group:src-a-direct",
+          sourceId: "src-a",
+          name: "📦 赔钱直连优先",
+          emoji: "📦",
+          includeInGroupMembers: false,
+          groupType: "direct-first",
+        },
+        {
+          id: "source-group:src-a-reject",
+          sourceId: "src-a",
+          name: "📦 赔钱拒绝优先",
+          emoji: "📦",
+          includeInGroupMembers: false,
+          groupType: "reject-first",
+        },
+        {
+          id: "source-region-group:src-a:us",
+          sourceId: "src-a",
+          sourceRegion: "us",
+          name: "🇺🇸 赔钱-美国",
+          emoji: "🇺🇸",
+          memberSource: "filtered-nodes",
+          includeInGroupMembers: true,
+          groupType: "url-test",
+        },
+        {
+          id: "source-region-group:src-a:hk",
+          name: "🇭🇰 赔钱-香港",
+          emoji: "🇭🇰",
+          memberSource: "filtered-nodes",
+          includeInGroupMembers: true,
+          groupType: "select",
+        },
+        {
+          id: "source-region-group:src-a:other",
+          sourceId: "src-a",
+          sourceRegion: "other",
+          name: "🌐 赔钱-其他",
+          emoji: "🌐",
+          memberSource: "filtered-nodes",
+          includeInGroupMembers: true,
+          groupType: "direct-first",
+        },
+        {
+          id: "source-region-group:src-a:ru",
+          sourceId: "src-a",
+          sourceRegion: "ru",
+          name: "🇷🇺 赔钱-俄罗斯",
+          emoji: "🇷🇺",
+          memberSource: "filtered-nodes",
+          includeInGroupMembers: true,
+          groupType: "url-test",
+        },
+        {
+          id: "source-region-group:src-a:jp",
+          sourceId: "src-a",
+          sourceRegion: "jp",
+          name: "🇯🇵 赔钱-日本(禁用)",
+          emoji: "🇯🇵",
+          enabled: false,
+          memberSource: "filtered-nodes",
+          includeInGroupMembers: true,
+          groupType: "url-test",
+        },
+        {
+          id: "source-region-group:src-a:blank",
+          sourceId: "src-a",
+          sourceRegion: "de",
+          name: "   " as never,
+          emoji: "",
+          includeInGroupMembers: false,
+          groupType: "reject-first",
+        },
+        {
+          id: "source-region-group:src-b:us",
+          sourceId: "src-b",
+          sourceRegion: "us",
+          name: "🇺🇸 源B-美国",
+          emoji: "🇺🇸",
+          memberSource: "filtered-nodes",
+          includeInGroupMembers: true,
+          groupType: "load-balance",
+          advanced: { includeRegex: "NoMatch" },
+        },
+        {
+          id: "source-group:src-empty-no-provider",
+          sourceId: "src-empty",
+          name: "📦 空源无Provider",
+          emoji: "📦",
+          includeInGroupMembers: false,
+          groupType: "fallback",
+        },
+        {
+          id: "source-group:src-c",
+          sourceId: "src-c",
+          name: "📦 空源有Provider",
+          emoji: "📦",
+          includeInGroupMembers: false,
+          groupType: "url-test",
+        },
+      ],
+    });
+
+    const mainGroup = groups.find((group) => group.name === "📦 赔钱");
+    expect(mainGroup).toEqual({
+      name: "📦 赔钱",
+      type: "select",
+      proxies: [
+        "🇺🇸 赔钱-美国",
+        "🇭🇰 赔钱-香港",
+        "🌐 赔钱-其他",
+        "🇷🇺 赔钱-俄罗斯",
+        "🇺🇸 US-01",
+        "🇭🇰 HK-01",
+        "Relay-01",
+        "DIRECT",
+        "REJECT",
+      ],
+      use: ["url_src-a"],
+    });
+
+    expect(groups.find((group) => group.name === "📦 赔钱直连优先")?.proxies).toEqual([
+      "DIRECT",
+      "REJECT",
+      "🇺🇸 赔钱-美国",
+      "🇭🇰 赔钱-香港",
+      "🌐 赔钱-其他",
+      "🇷🇺 赔钱-俄罗斯",
+      "🇺🇸 US-01",
+      "🇭🇰 HK-01",
+      "Relay-01",
+    ]);
+
+    expect(groups.find((group) => group.name === "📦 赔钱拒绝优先")?.proxies).toEqual([
+      "REJECT",
+      "DIRECT",
+      "🇺🇸 赔钱-美国",
+      "🇭🇰 赔钱-香港",
+      "🌐 赔钱-其他",
+      "🇷🇺 赔钱-俄罗斯",
+      "🇺🇸 US-01",
+      "🇭🇰 HK-01",
+      "Relay-01",
+    ]);
+
+    const usRegionGroup = groups.find((group) => group.name === "🇺🇸 赔钱-美国");
+    expect(usRegionGroup).toEqual({
+      name: "🇺🇸 赔钱-美国",
+      type: "url-test",
+      proxies: ["🇺🇸 US-01"],
+      url: "https://probe.example.com/204",
+      interval: 60,
+      lazy: false,
+    });
+    expect(usRegionGroup).not.toHaveProperty("use");
+
+    const hkRegionGroup = groups.find((group) => group.name === "🇭🇰 赔钱-香港");
+    expect(hkRegionGroup).toEqual({
+      name: "🇭🇰 赔钱-香港",
+      type: "select",
+      proxies: ["🇭🇰 HK-01", "DIRECT", "REJECT"],
+    });
+
+    const otherRegionGroup = groups.find((group) => group.name === "🌐 赔钱-其他");
+    expect(otherRegionGroup).toEqual({
+      name: "🌐 赔钱-其他",
+      type: "select",
+      proxies: ["DIRECT", "REJECT", "Relay-01"],
+    });
+
+    const emptyRegionAutoGroup = groups.find((group) => group.name === "🇷🇺 赔钱-俄罗斯");
+    expect(emptyRegionAutoGroup).toEqual({
+      name: "🇷🇺 赔钱-俄罗斯",
+      type: "url-test",
+      proxies: ["DIRECT"],
+      url: "https://probe.example.com/204",
+      interval: 60,
+      lazy: false,
+    });
+
+    expect(groups.find((group) => group.name === "🇺🇸 源B-美国")).toMatchObject({
+      type: "load-balance",
+      proxies: ["DIRECT"],
+      strategy: "consistent-hashing",
+    });
+
+    expect(groups.find((group) => group.name === "📦 空源无Provider")).toMatchObject({
+      type: "fallback",
+      proxies: ["DIRECT"],
+    });
+
+    expect(groups.find((group) => group.name === "📦 空源有Provider")).toMatchObject({
+      type: "url-test",
+      proxies: [],
+      use: ["url_src-c"],
+    });
   });
 });

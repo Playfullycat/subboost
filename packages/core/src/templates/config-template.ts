@@ -5,7 +5,7 @@ import { normalizeCustomRuleValue } from "@subboost/core/rules/custom-rule-value
 import { CN_IP_RULE_VERSION, readPersistedCnIpNoResolve } from "@subboost/core/rules/cn-ip-rule";
 import { supportsNoResolve } from "@subboost/core/rules/custom-rule-types";
 import { resolveProxyGroupAdvancedModeEnabled } from "@subboost/core/proxy-group-advanced-mode";
-import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
+import { isNodeRegion, normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
 import { normalizeProxyGroupTargetRef } from "@subboost/core/proxy-group-targets";
 import {
   isRetiredBuiltinRuleKey,
@@ -356,6 +356,9 @@ function parseCustomProxyGroups(value: unknown): { ok: true; value: CustomProxyG
     if (item.sourceId !== undefined && typeof item.sourceId !== "string") {
       return invalid("customProxyGroups.sourceId 无效");
     }
+    if (item.sourceRegion !== undefined && !isNodeRegion(item.sourceRegion)) {
+      return invalid("customProxyGroups.sourceRegion 无效");
+    }
     if (item.memberSource !== undefined && item.memberSource !== "filtered-nodes") {
       return invalid("customProxyGroups.memberSource 无效");
     }
@@ -367,6 +370,7 @@ function parseCustomProxyGroups(value: unknown): { ok: true; value: CustomProxyG
     out.push({
       id: id.value,
       ...(sourceId ? { sourceId } : {}),
+      ...(item.sourceRegion !== undefined ? { sourceRegion: item.sourceRegion } : {}),
       name: name.value,
       emoji: emoji.value,
       ...(enabled.value !== undefined ? { enabled: enabled.value } : {}),

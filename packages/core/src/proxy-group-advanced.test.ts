@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  REGION_PRESETS,
+  detectNodeRegions,
+  isNodeRegion,
   normalizeProxyGroupAdvancedConfig,
   normalizeProxyGroupMemberRef,
   reorderMemberRefsBySourceOrder,
@@ -601,6 +604,7 @@ describe("resolveProxyGroupMembers", () => {
       reorderMemberRefsBySourceOrder({
         members: [
           { kind: "custom", id: "source-group:src-a" },
+          { kind: "custom", id: "source-region-group:src-b:us" },
           { kind: "node", name: "Multi BC" },
           { kind: "node", name: "A-1" },
           { kind: "node", name: "C-1" },
@@ -608,12 +612,127 @@ describe("resolveProxyGroupMembers", () => {
         sourceOrder: ["src-b", "src-a", "src-c"],
         sourceIds: ["src-a", "src-c"],
         nodes,
+        customProxyGroups: [
+          { id: "source-group:src-a", name: "Group A", emoji: "", groupType: "select" },
+          { id: "source-region-group:src-b:us", name: "Group B US", emoji: "🇺🇸", groupType: "url-test" },
+        ],
       }),
     ).toEqual([
+      { kind: "custom", id: "source-region-group:src-b:us" },
       { kind: "custom", id: "source-group:src-a" },
       { kind: "node", name: "A-1" },
       { kind: "node", name: "Multi BC" },
       { kind: "node", name: "C-1" },
     ]);
+  });
+
+  it("validates all 20 region presets and boundary-accurate region detection", () => {
+    expect(REGION_PRESETS.map((preset) => preset.id)).toEqual([
+      "us",
+      "hk",
+      "jp",
+      "sg",
+      "tw",
+      "kr",
+      "uk",
+      "de",
+      "fr",
+      "ca",
+      "au",
+      "ru",
+      "tr",
+      "nl",
+      "in",
+      "my",
+      "th",
+      "ar",
+      "br",
+      "other",
+    ]);
+    expect(REGION_PRESETS.at(-1)).toEqual({
+      id: "other",
+      label: "其他",
+      emoji: "🌐",
+      keywords: [],
+    });
+
+    for (const preset of REGION_PRESETS) {
+      expect(isNodeRegion(preset.id)).toBe(true);
+    }
+    expect(isNodeRegion("US")).toBe(false);
+    expect(isNodeRegion("bad")).toBe(false);
+    expect(isNodeRegion("")).toBe(false);
+    expect(isNodeRegion(null)).toBe(false);
+    expect(isNodeRegion(undefined)).toBe(false);
+    expect(isNodeRegion(42)).toBe(false);
+
+    expect(detectNodeRegions("US01")).toEqual(["us"]);
+    expect(detectNodeRegions("US-01")).toEqual(["us"]);
+    expect(detectNodeRegions("[US] Node")).toEqual(["us"]);
+    expect(detectNodeRegions("美国US")).toEqual(["us"]);
+    expect(detectNodeRegions("专线US")).toEqual(["us"]);
+    expect(detectNodeRegions("🇺🇸 硅谷 01")).toEqual(["us"]);
+    expect(detectNodeRegions("HK01")).toEqual(["hk"]);
+    expect(detectNodeRegions("HKG-02")).toEqual(["hk"]);
+    expect(detectNodeRegions("JPN-Tokyo")).toEqual(["jp"]);
+    expect(detectNodeRegions("SGP-01")).toEqual(["sg"]);
+    expect(detectNodeRegions("TWN-彰化")).toEqual(["tw"]);
+    expect(detectNodeRegions("KOR-春川")).toEqual(["kr"]);
+    expect(detectNodeRegions("GBR-英國")).toEqual(["uk"]);
+    expect(detectNodeRegions("DEU-德國")).toEqual(["de"]);
+    expect(detectNodeRegions("FRA-法國")).toEqual(["fr"]);
+    expect(detectNodeRegions("CAN-温哥华")).toEqual(["ca"]);
+    expect(detectNodeRegions("AUS-澳洲")).toEqual(["au"]);
+    expect(detectNodeRegions("🇷🇺 莫斯科 RU01")).toEqual(["ru"]);
+    expect(detectNodeRegions("Russia-01")).toEqual(["ru"]);
+    expect(detectNodeRegions("Australia-01")).toEqual(["au"]);
+    expect(detectNodeRegions("🇹🇷 Türkiye-01")).toEqual(["tr"]);
+    expect(detectNodeRegions("TR-伊斯坦布尔")).toEqual(["tr"]);
+    expect(detectNodeRegions("🇳🇱 NLD-阿姆斯特丹")).toEqual(["nl"]);
+    expect(detectNodeRegions("🇮🇳 IND-孟买")).toEqual(["in"]);
+    expect(detectNodeRegions("🇲🇾 大马-吉隆坡")).toEqual(["my"]);
+    expect(detectNodeRegions("🇹🇭 THA-曼谷")).toEqual(["th"]);
+    expect(detectNodeRegions("🇦🇷 ARG-布宜诺斯艾利斯")).toEqual(["ar"]);
+    expect(detectNodeRegions("🇧🇷 BRA-圣保罗")).toEqual(["br"]);
+    expect(detectNodeRegions("🇧🇷➡️🇺🇸 巴美专线")).toEqual(["us", "br"]);
+
+    expect(detectNodeRegions("Node-01")).toEqual(["other"]);
+    expect(detectNodeRegions("Cloudflare")).toEqual(["other"]);
+    expect(detectNodeRegions("America")).toEqual(["other"]);
+    expect(detectNodeRegions("Auto")).toEqual(["other"]);
+    expect(detectNodeRegions("Plus")).toEqual(["other"]);
+    expect(detectNodeRegions("Online")).toEqual(["other"]);
+    expect(detectNodeRegions("Free-Node")).toEqual(["other"]);
+    expect(detectNodeRegions("MySQL-Relay")).toEqual(["other"]);
+    expect(detectNodeRegions("Train-Breathe")).toEqual(["other"]);
+
+    const precisionFiltered = resolveProxyGroupMembers({
+      defaultProxyNames: [
+        "US01",
+        "Russia-01",
+        "Australia-01",
+        "Plus",
+        "Node-01",
+        "Cloudflare",
+        "America",
+        "Auto",
+        "Online",
+      ],
+      nodes: [
+        node("US01"),
+        node("Russia-01"),
+        node("Australia-01"),
+        node("Plus"),
+        node("Node-01"),
+        node("Cloudflare"),
+        node("America"),
+        node("Auto"),
+        node("Online"),
+      ],
+      advanced: {
+        regions: ["us", "de", "fr", "ca", "in", "nl", "ar"],
+      },
+    });
+    expect(precisionFiltered.proxyNames).toEqual(["US01"]);
   });
 });

@@ -267,7 +267,7 @@ describe("validateSubBoostTemplateConfig", () => {
     );
   });
 
-  it("preserves trimmed customProxyGroups.sourceId and rejects non-string sourceId", () => {
+  it("preserves trimmed customProxyGroups.sourceId and sourceRegion and rejects invalid values", () => {
     const valid = validateSubBoostTemplateConfig(
       validConfig({
         customProxyGroups: [
@@ -279,6 +279,16 @@ describe("validateSubBoostTemplateConfig", () => {
             memberSource: "filtered-nodes",
             includeInGroupMembers: true,
             groupType: "select",
+          },
+          {
+            id: "source-region-group:src-1:ru",
+            sourceId: "src-1",
+            sourceRegion: "ru",
+            name: "🇷🇺 机场A-俄罗斯",
+            emoji: "🇷🇺",
+            memberSource: "filtered-nodes",
+            includeInGroupMembers: true,
+            groupType: "url-test",
           },
           {
             id: "custom-blank-source",
@@ -293,7 +303,9 @@ describe("validateSubBoostTemplateConfig", () => {
     expect(valid.ok).toBe(true);
     if (valid.ok) {
       expect(valid.config.customProxyGroups[0].sourceId).toBe("src-1");
-      expect(valid.config.customProxyGroups[1]).not.toHaveProperty("sourceId");
+      expect(valid.config.customProxyGroups[0]).not.toHaveProperty("sourceRegion");
+      expect(valid.config.customProxyGroups[1].sourceRegion).toBe("ru");
+      expect(valid.config.customProxyGroups[2]).not.toHaveProperty("sourceId");
     }
 
     expectInvalid(
@@ -309,6 +321,22 @@ describe("validateSubBoostTemplateConfig", () => {
         ],
       },
       "customProxyGroups.sourceId 无效"
+    );
+
+    expectInvalid(
+      {
+        customProxyGroups: [
+          {
+            id: "bad-region",
+            sourceId: "src-1",
+            sourceRegion: "mars" as never,
+            name: "Bad Region",
+            emoji: "",
+            groupType: "url-test",
+          },
+        ],
+      },
+      "customProxyGroups.sourceRegion 无效"
     );
   });
 

@@ -616,4 +616,38 @@ describe("subscription config utils", () => {
     });
   });
 
+  it("round-trips normalized sourceRegion on customProxyGroups and drops invalid sourceRegion values", () => {
+    const options = buildGenerateOptionsFromConfig(
+      {
+        customProxyGroups: [
+          {
+            id: "source-region-group:src-a:tr",
+            sourceId: " src-a ",
+            sourceRegion: " TR ",
+            name: "🇹🇷 赔钱-土耳其",
+            emoji: "🇹🇷",
+            memberSource: "filtered-nodes",
+            includeInGroupMembers: true,
+            groupType: "url-test",
+          },
+          {
+            id: "custom-bad-region",
+            sourceRegion: "invalid",
+            name: "Custom",
+            emoji: "",
+            groupType: "select",
+          },
+        ],
+      },
+      { nodes: [node()] },
+    );
+
+    expect(options.customProxyGroups?.[0]).toMatchObject({
+      id: "source-region-group:src-a:tr",
+      sourceId: "src-a",
+      sourceRegion: "tr",
+    });
+    expect(options.customProxyGroups?.[1]).not.toHaveProperty("sourceRegion");
+  });
+
 });

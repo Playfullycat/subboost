@@ -237,6 +237,14 @@ export type NodeRegion =
   | "fr"
   | "ca"
   | "au"
+  | "ru"
+  | "tr"
+  | "nl"
+  | "in"
+  | "my"
+  | "th"
+  | "ar"
+  | "br"
   | "other";
 
 export type ProxyGroupTargetRef =
@@ -306,6 +314,7 @@ export type BuiltinRuleEdits = Record<string, BuiltinRuleEdit>;
 export interface CustomProxyGroup {
   id: string;
   sourceId?: string;
+  sourceRegion?: NodeRegion;
   name: string;
   emoji: string;
   enabled?: boolean;

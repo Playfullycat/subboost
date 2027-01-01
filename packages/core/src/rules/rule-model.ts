@@ -1,6 +1,6 @@
 import type { BuiltinRuleEdit, BuiltinRuleEdits, CustomProxyGroup, CustomRuleSet, RuleSetBehavior } from "@subboost/core/types/config";
 import { DEFAULT_LOAD_BALANCE_STRATEGY, isLoadBalanceStrategy } from "@subboost/core/types/config";
-import { normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
+import { isNodeRegion, normalizeProxyGroupAdvancedConfig } from "@subboost/core/proxy-group-advanced";
 import { normalizeProxyGroupTargetRef } from "@subboost/core/proxy-group-targets";
 
 export const RULE_SET_PATH_RE = /^(geosite|geoip)\/[^/?#\s]+\.mrs$/i;
@@ -170,6 +170,8 @@ function normalizeCustomProxyGroups(value: unknown): CustomProxyGroup[] {
     if (!isRecord(rawGroup)) continue;
     const id = toTrimmedString(rawGroup.id);
     const sourceId = toTrimmedString(rawGroup.sourceId);
+    const rawSourceRegion = toTrimmedString(rawGroup.sourceRegion).toLowerCase();
+    const sourceRegion = isNodeRegion(rawSourceRegion) ? rawSourceRegion : undefined;
     const name = toTrimmedString(rawGroup.name);
     const emoji = toTrimmedString(rawGroup.emoji);
     const enabled = rawGroup.enabled === false ? false : undefined;
@@ -193,6 +195,7 @@ function normalizeCustomProxyGroups(value: unknown): CustomProxyGroup[] {
     groups.push({
       id,
       ...(sourceId ? { sourceId } : {}),
+      ...(sourceRegion ? { sourceRegion } : {}),
       name,
       emoji,
       ...(enabled === false ? { enabled: false } : {}),

@@ -20,17 +20,25 @@ export const REGION_PRESETS: Array<{
   emoji: string;
   keywords: string[];
 }> = [
-  { id: "us", label: "美国", emoji: "🇺🇸", keywords: ["美国", "US", "USA", "United States", "洛杉矶", "纽约", "西雅图"] },
-  { id: "hk", label: "香港", emoji: "🇭🇰", keywords: ["香港", "HK", "Hong Kong", "港"] },
-  { id: "jp", label: "日本", emoji: "🇯🇵", keywords: ["日本", "JP", "Japan", "东京", "大阪"] },
-  { id: "sg", label: "新加坡", emoji: "🇸🇬", keywords: ["新加坡", "SG", "Singapore", "狮城"] },
-  { id: "tw", label: "台湾", emoji: "🇹🇼", keywords: ["台湾", "TW", "Taiwan", "台北"] },
-  { id: "kr", label: "韩国", emoji: "🇰🇷", keywords: ["韩国", "KR", "Korea", "首尔"] },
-  { id: "uk", label: "英国", emoji: "🇬🇧", keywords: ["英国", "UK", "United Kingdom", "London", "伦敦"] },
-  { id: "de", label: "德国", emoji: "🇩🇪", keywords: ["德国", "DE", "Germany", "Frankfurt", "法兰克福"] },
-  { id: "fr", label: "法国", emoji: "🇫🇷", keywords: ["法国", "FR", "France", "Paris", "巴黎"] },
-  { id: "ca", label: "加拿大", emoji: "🇨🇦", keywords: ["加拿大", "CA", "Canada", "Toronto", "多伦多"] },
-  { id: "au", label: "澳大利亚", emoji: "🇦🇺", keywords: ["澳大利亚", "AU", "Australia", "Sydney", "悉尼"] },
+  { id: "us", label: "美国", emoji: "🇺🇸", keywords: ["🇺🇸", "美国", "US", "USA", "United States", "洛杉矶", "纽约", "西雅图", "圣何塞", "硅谷", "芝加哥", "达拉斯"] },
+  { id: "hk", label: "香港", emoji: "🇭🇰", keywords: ["🇭🇰", "香港", "HK", "HKG", "Hong Kong", "港"] },
+  { id: "jp", label: "日本", emoji: "🇯🇵", keywords: ["🇯🇵", "日本", "JP", "JPN", "Japan", "东京", "大阪"] },
+  { id: "sg", label: "新加坡", emoji: "🇸🇬", keywords: ["🇸🇬", "新加坡", "SG", "SGP", "Singapore", "狮城"] },
+  { id: "tw", label: "台湾", emoji: "🇹🇼", keywords: ["🇹🇼", "台湾", "臺灣", "TW", "TWN", "Taiwan", "台北", "新北", "彰化"] },
+  { id: "kr", label: "韩国", emoji: "🇰🇷", keywords: ["🇰🇷", "韩国", "韓國", "KR", "KOR", "Korea", "首尔", "春川"] },
+  { id: "uk", label: "英国", emoji: "🇬🇧", keywords: ["🇬🇧", "英国", "英國", "UK", "GBR", "United Kingdom", "London", "伦敦"] },
+  { id: "de", label: "德国", emoji: "🇩🇪", keywords: ["🇩🇪", "德国", "德國", "DE", "DEU", "Germany", "Frankfurt", "法兰克福"] },
+  { id: "fr", label: "法国", emoji: "🇫🇷", keywords: ["🇫🇷", "法国", "法國", "FR", "FRA", "France", "Paris", "巴黎"] },
+  { id: "ca", label: "加拿大", emoji: "🇨🇦", keywords: ["🇨🇦", "加拿大", "CA", "CAN", "Canada", "Toronto", "多伦多", "温哥华"] },
+  { id: "au", label: "澳大利亚", emoji: "🇦🇺", keywords: ["🇦🇺", "澳大利亚", "澳洲", "AU", "AUS", "Australia", "Sydney", "悉尼"] },
+  { id: "ru", label: "俄罗斯", emoji: "🇷🇺", keywords: ["🇷🇺", "俄罗斯", "俄国", "RU", "RUS", "Russia", "莫斯科"] },
+  { id: "tr", label: "土耳其", emoji: "🇹🇷", keywords: ["🇹🇷", "土耳其", "TR", "TUR", "Turkey", "Türkiye", "伊斯坦布尔"] },
+  { id: "nl", label: "荷兰", emoji: "🇳🇱", keywords: ["🇳🇱", "荷兰", "荷蘭", "NL", "NLD", "Netherlands", "阿姆斯特丹"] },
+  { id: "in", label: "印度", emoji: "🇮🇳", keywords: ["🇮🇳", "印度", "IN", "IND", "India", "孟买"] },
+  { id: "my", label: "马来西亚", emoji: "🇲🇾", keywords: ["🇲🇾", "马来西亚", "大马", "马来", "MY", "MYS", "Malaysia", "吉隆坡"] },
+  { id: "th", label: "泰国", emoji: "🇹🇭", keywords: ["🇹🇭", "泰国", "泰國", "TH", "THA", "Thailand", "曼谷"] },
+  { id: "ar", label: "阿根廷", emoji: "🇦🇷", keywords: ["🇦🇷", "阿根廷", "AR", "ARG", "Argentina", "布宜诺斯艾利斯"] },
+  { id: "br", label: "巴西", emoji: "🇧🇷", keywords: ["🇧🇷", "巴西", "BR", "BRA", "Brazil", "圣保罗"] },
   { id: "other", label: "其他", emoji: "🌐", keywords: [] },
 ];
 
@@ -68,6 +76,44 @@ export interface ResolveProxyGroupMembersResult {
 }
 
 const NODE_REGIONS = new Set<NodeRegion>(REGION_PRESETS.map((preset) => preset.id));
+const PURE_ASCII_LETTERS_RE = /^[A-Za-z]+$/;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const COMPILED_REGION_MATCHERS = REGION_PRESETS
+  .filter((preset): preset is (typeof REGION_PRESETS)[number] & { id: Exclude<NodeRegion, "other"> } => preset.id !== "other")
+  .map((preset) => {
+    const regexes: RegExp[] = [];
+    const substrings: string[] = [];
+    for (const keyword of preset.keywords) {
+      if (PURE_ASCII_LETTERS_RE.test(keyword)) {
+        regexes.push(new RegExp(`(?<![A-Za-z])${escapeRegExp(keyword)}(?![A-Za-z])`, "i"));
+      } else {
+        substrings.push(keyword.toLowerCase());
+      }
+    }
+    return { id: preset.id, regexes, substrings };
+  });
+
+export function isNodeRegion(value: unknown): value is NodeRegion {
+  return typeof value === "string" && NODE_REGIONS.has(value as NodeRegion);
+}
+
+export function detectNodeRegions(nodeName: string): NodeRegion[] {
+  const normalized = nodeName.toLowerCase();
+  const matched: NodeRegion[] = [];
+  for (const matcher of COMPILED_REGION_MATCHERS) {
+    if (
+      matcher.substrings.some((keyword) => normalized.includes(keyword)) ||
+      matcher.regexes.some((regex) => regex.test(nodeName))
+    ) {
+      matched.push(matcher.id);
+    }
+  }
+  return matched.length > 0 ? matched : ["other"];
+}
 
 function compileRegex(pattern?: string): RegExp | null {
   const raw = typeof pattern === "string" ? pattern.trim() : "";
@@ -80,25 +126,9 @@ function compileRegex(pattern?: string): RegExp | null {
 }
 
 function matchesRegion(nodeName: string, regions: NodeRegion[]): boolean {
-  if (!Array.isArray(regions) || regions.length === 0) return true;
-  const normalized = nodeName.toLowerCase();
-
-  for (const region of regions) {
-    if (region === "other") continue;
-    const preset = REGION_PRESETS.find((item) => item.id === region);
-    if (!preset) continue;
-    if (preset.keywords.some((keyword) => normalized.includes(keyword.toLowerCase()))) return true;
-  }
-
-  if (regions.includes("other")) {
-    for (const preset of REGION_PRESETS) {
-      if (preset.id === "other") continue;
-      if (preset.keywords.some((keyword) => normalized.includes(keyword.toLowerCase()))) return false;
-    }
-    return true;
-  }
-
-  return false;
+  if (regions.length === 0) return true;
+  const detected = detectNodeRegions(nodeName);
+  return regions.some((region) => detected.includes(region));
 }
 
 function normalizeStringList(value: unknown): string[] {
@@ -121,8 +151,8 @@ function normalizeRegions(value: unknown): NodeRegion[] {
   const seen = new Set<NodeRegion>();
   for (const item of value) {
     if (typeof item !== "string") continue;
-    const key = item.trim().toLowerCase() as NodeRegion;
-    if (!NODE_REGIONS.has(key) || seen.has(key)) continue;
+    const key = item.trim().toLowerCase();
+    if (!isNodeRegion(key) || seen.has(key)) continue;
     seen.add(key);
     out.push(key);
   }
