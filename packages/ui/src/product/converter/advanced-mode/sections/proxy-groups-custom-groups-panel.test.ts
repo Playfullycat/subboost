@@ -564,7 +564,7 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
     });
   });
 
-  it("renders source-bound fallback description when source group has no custom description", () => {
+  it("renders source-bound and source-region fallback descriptions when source groups have no custom description", () => {
     mocks.store.customProxyGroups = [
       {
         id: "source-group:s1",
@@ -572,6 +572,14 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
         name: "📦 主力机场",
         emoji: "📦",
         groupType: "select",
+      },
+      {
+        id: "source-region-group:s1:us",
+        sourceId: "s1",
+        sourceRegion: "us",
+        name: "🇺🇸 主力机场-美国",
+        emoji: "🇺🇸",
+        groupType: "url-test",
       },
       {
         id: "source-group:s2",
@@ -587,6 +595,7 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
     const { html } = renderPanel();
 
     expect(html).toContain("导入源独立分组 · 其他分流组与规则可直接选用");
+    expect(html).toContain("导入源地区分组 · 自动筛选该源对应地区节点");
     expect(html).toContain("自定义专线说明");
     expect(html).toContain("自定义代理组");
   });

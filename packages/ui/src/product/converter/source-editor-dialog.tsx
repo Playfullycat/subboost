@@ -63,6 +63,14 @@ type DiyView =
 
 const CHIP_CLASS = "min-h-8 px-2.5 py-1 text-xs";
 
+const SOURCE_USER_AGENT_PRESET_CHIPS = [
+  { label: "默认 (Clash Verge)", value: "" },
+  { label: "Mihomo", value: "mihomo/1.19.24" },
+  { label: "Clash Meta Android", value: "ClashMetaForAndroid/2.11.5.Meta" },
+  { label: "FlClash", value: "FlClash/v0.8.86 clash-verge" },
+  { label: "v2rayN", value: "v2rayN/7.20.4" },
+] as const;
+
 function newTailscaleDraft(content: string): TailscaleFormValues {
   const read = readYamlSource(content);
   const taken = read.ok ? read.document.entries.map((entry) => entry.name) : [];
@@ -447,13 +455,22 @@ export function SourceEditorDialog({
         可用占位符：{"{tag}"}、{"{name}"}；留空则默认：{DEFAULT_NODE_NAME_TEMPLATE}
       </p>
 
-      <SwitchField
-        label="独立成为分流代理组"
-        description="开启后自动生成一个绑定当前导入源的代理分组，其他分流组与规则可直接选用。"
-        checked={Boolean(source.standaloneGroup)}
-        onCheckedChange={(checked) => onUpdateMeta(source.id, { standaloneGroup: checked || undefined })}
-        density="compact"
-      />
+      <div className="grid gap-2 sm:grid-cols-2">
+        <SwitchField
+          label="独立成为分流代理组"
+          description="开启后自动生成一个绑定当前导入源的代理分组，其他分流组与规则可直接选用。"
+          checked={Boolean(source.standaloneGroup)}
+          onCheckedChange={(checked) => onUpdateMeta(source.id, { standaloneGroup: checked || undefined })}
+          density="compact"
+        />
+        <SwitchField
+          label="按地区自动拆分子分组"
+          description="按该源已导入节点包含的地区自动生成子分组（如 赔钱-美国），默认自动测速"
+          checked={Boolean(source.regionGroups)}
+          onCheckedChange={(checked) => onUpdateMeta(source.id, { regionGroups: checked || undefined })}
+          density="compact"
+        />
+      </div>
     </>
   ) : null;
 
@@ -529,6 +546,33 @@ export function SourceEditorDialog({
                       />
                     </div>
                   </div>
+
+                  {!source.useProxyProviders ? (
+                    <div className="space-y-2">
+                      <FormField
+                        label="拉取订阅 User-Agent（防风控）"
+                        description="留空默认使用 Clash Verge 单次请求；指定后严格仅用该 UA 请求 1 次，不轮询多客户端或浏览器 UA"
+                      >
+                        <Input
+                          value={source.userAgent ?? ""}
+                          onChange={(event) => onUpdateMeta(source.id, { userAgent: event.target.value || undefined })}
+                          placeholder="默认：clash-verge/v2.5.2（留空即可）"
+                          className="text-xs font-mono"
+                        />
+                      </FormField>
+                      <ChoiceGroup label="订阅 User-Agent 预设" className="gap-1.5">
+                        {SOURCE_USER_AGENT_PRESET_CHIPS.map((preset) => (
+                          <ChoiceChip
+                            key={preset.label}
+                            selected={(source.userAgent ?? "").trim() === preset.value}
+                            onClick={() => onUpdateMeta(source.id, { userAgent: preset.value || undefined })}
+                            label={preset.label}
+                            className={CHIP_CLASS}
+                          />
+                        ))}
+                      </ChoiceGroup>
+                    </div>
+                  ) : null}
 
                   <div className="grid gap-3 sm:grid-cols-2">
                     <FormField label="流量/到期信息 URL（可选）">

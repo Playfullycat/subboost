@@ -144,12 +144,10 @@ function pickBetterAttempt(current: ParsedAttempt | null, next: ParsedAttempt, d
   if (!current) return next;
   const comparison = current.ok && next.ok ? compareSubscriptionSnapshots(current.parsed, next.parsed) : null;
   if (comparison) diagnostics.push(comparison);
-  const currentUsable = isUsableParsedAttempt(current);
-  const nextUsable = isUsableParsedAttempt(next);
-  if (currentUsable !== nextUsable) return nextUsable ? next : current;
+  if (isUsableParsedAttempt(next)) return next;
   if (current.ok !== next.ok) return next.ok ? next : current;
-  if (!current.ok || !next.ok) return current;
-  return comparison?.selected === "next" ? next : current;
+  if (!current.ok || !comparison) return current;
+  return comparison.selected === "next" ? next : current;
 }
 
 function normalizeHeaders(headers: Record<string, string> | undefined): Record<string, string> {

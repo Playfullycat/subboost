@@ -23,7 +23,7 @@ function parseResult(nodes = [node("one")], errors: string[] = []) {
 
 describe("server-core source import branch coverage", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mocks.parseSubscription.mockReturnValue(parseResult());
   });
 
@@ -67,7 +67,7 @@ describe("server-core source import branch coverage", () => {
     expect(result.responseStatus).toBe(599);
   });
 
-  it("keeps an earlier usable attempt over later transport and smaller-result attempts", async () => {
+  it("stops immediately on the first usable attempt without launching later candidates", async () => {
     const fetchText = vi.fn(async (request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => {
       if (request.userAgent === "two-nodes") {
         return { ok: true, content: "two-node-yaml", headers: { "content-type": "text/yaml" } };
@@ -77,9 +77,7 @@ describe("server-core source import branch coverage", () => {
       }
       return { ok: true, content: "one-node-yaml", headers: { "content-type": "text/yaml" } };
     });
-    mocks.parseSubscription
-      .mockReturnValueOnce(parseResult([node("two-a"), node("two-b")], ["partial"]))
-      .mockReturnValueOnce(parseResult([node("one")]));
+    mocks.parseSubscription.mockReturnValueOnce(parseResult([node("two-a"), node("two-b")], ["partial"]));
 
     const result = await importSubscriptionFromUrl(
       { url: "https://example.com/sub.yaml" },
@@ -89,7 +87,7 @@ describe("server-core source import branch coverage", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.parsedNodes.map((node) => node.name)).toEqual(["two-a", "two-b"]);
-    expect(fetchText).toHaveBeenCalledTimes(3);
+    expect(fetchText).toHaveBeenCalledTimes(1);
   });
 
   it("prefers a later successful parse over an earlier transport failure", async () => {
@@ -111,46 +109,45 @@ describe("server-core source import branch coverage", () => {
     expect(result.parsedNodes[0]?.name).toBe("recovered");
   });
 
-  it("keeps the first successful attempt when node counts tie and the later attempt has more errors", async () => {
+  it("keeps the first unusable parse when a later unusable attempt has more errors", async () => {
     const fetchText = vi.fn(async (request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => ({
       ok: true,
       content: request.userAgent === "clean" ? "clean-yaml" : "warning-yaml",
       headers: {},
     }));
     mocks.parseSubscription
-      .mockReturnValueOnce(parseResult([node("one")], ["minor"]))
-      .mockReturnValueOnce(parseResult([node("one-later")], ["minor", "extra"]));
+      .mockReturnValueOnce(parseResult([], ["minor"]))
+      .mockReturnValueOnce(parseResult([], ["minor", "extra"]));
 
     const result = await importSubscriptionFromUrl(
       { url: "https://example.com/sub.yaml" },
       { fetchText, userAgents: ["clean", "warn"] }
     );
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.parsedNodes[0]?.name).toBe("one");
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("minor");
     expect(fetchText).toHaveBeenCalledTimes(2);
   });
 
-  it("prefers a later equally-sized parse when it has fewer parse errors", async () => {
+  it("prefers a later unusable parse when it has fewer parse errors", async () => {
     const fetchText = vi.fn(async (request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => ({
       ok: true,
       content: request.userAgent === "noisy" ? "noisy-yaml" : "cleaner-yaml",
       headers: {},
     }));
     mocks.parseSubscription
-      .mockReturnValueOnce(parseResult([node("noisy")], ["a", "b"]))
-      .mockReturnValueOnce(parseResult([node("cleaner")], ["a"]));
+      .mockReturnValueOnce(parseResult([], ["first-error", "second-error"]))
+      .mockReturnValueOnce(parseResult([], ["cleaner-error"]));
 
     const result = await importSubscriptionFromUrl(
       { url: "https://example.com/sub.yaml" },
       { fetchText, userAgents: ["noisy", "cleaner"] }
     );
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.parsedNodes[0]?.name).toBe("cleaner");
-    expect(result.parseErrors).toEqual(["a"]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("cleaner-error");
   });
 
   it("returns the client-update placeholder message for unusable parsed attempts", async () => {

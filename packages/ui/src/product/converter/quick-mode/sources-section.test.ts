@@ -327,27 +327,37 @@ describe("quick mode SourcesSection", () => {
     expect(mocks.markSourceAsPendingImport).toHaveBeenCalledWith(expect.objectContaining({ userinfoUserAgent: "clash.meta/v1.19.16" }));
   });
 
-  it("edits inline remark and toggles standalone group in quick mode without re-import", () => {
+  it("edits inline remark and toggles standalone and region groups in quick mode without re-import", () => {
     const { html } = renderSection();
     expect(html).toContain("URL 1/2 HK");
     expect(html).toContain("独立成组");
+    expect(html).toContain("地区分组");
 
-    const toggleOffToOn = mocks.captures.rawButtons.find((props: any) => props.role === "checkbox");
-    toggleOffToOn.onClick();
+    const checkboxesOff = mocks.captures.rawButtons.filter((props: any) => props.role === "checkbox");
+    checkboxesOff[0].onClick();
     expect(mocks.store.setSources).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ id: "s1", standaloneGroup: true })])
+    );
+    checkboxesOff[1].onClick();
+    expect(mocks.store.setSources).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "s1", regionGroups: true })])
     );
     expect(mocks.markSourceAsPendingImport).not.toHaveBeenCalled();
 
     mocks.store.setSources.mockClear();
-    mocks.store.sources = [{ ...urlSource, remark: "家宽专线", standaloneGroup: true }, textSource];
+    mocks.store.sources = [{ ...urlSource, remark: "家宽专线", standaloneGroup: true, regionGroups: true }, textSource];
     const toggledRender = renderSection();
     expect(toggledRender.html).toContain("家宽专线");
-    const toggleOnToOff = mocks.captures.rawButtons.find((props: any) => props.role === "checkbox");
-    expect(toggleOnToOff["aria-checked"]).toBe(true);
-    toggleOnToOff.onClick();
+    const checkboxesOn = mocks.captures.rawButtons.filter((props: any) => props.role === "checkbox");
+    expect(checkboxesOn[0]["aria-checked"]).toBe(true);
+    expect(checkboxesOn[1]["aria-checked"]).toBe(true);
+    checkboxesOn[0].onClick();
     expect(mocks.store.setSources).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ id: "s1", standaloneGroup: undefined })])
+    );
+    checkboxesOn[1].onClick();
+    expect(mocks.store.setSources).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "s1", regionGroups: undefined })])
     );
     expect(mocks.markSourceAsPendingImport).not.toHaveBeenCalled();
 

@@ -282,6 +282,7 @@ describe("useSubscriptionSourcesController", () => {
     { tag: "JP" },
     { nameTemplate: "{name}" },
     { useProxyProviders: true },
+    { userAgent: "FlClash/v0.8.86 clash-verge" },
     { userinfoUrl: "https://example.com/next" },
     { userinfoUserAgent: "mihomo" },
   ])("re-imports on close when metadata changes (%o)", (patch) => {
@@ -295,7 +296,7 @@ describe("useSubscriptionSourcesController", () => {
     expect(mocks.store.parseSingleSource).toHaveBeenCalledWith("s1");
   });
 
-  it("updates remark and standaloneGroup without marking parsed sources pending or re-importing on dialog close", () => {
+  it("updates remark, standaloneGroup, and regionGroups without marking parsed sources pending or re-importing on dialog close", () => {
     mocks.store.sources = [{ ...urlSource, parsed: true }];
     let controller = useRenderedController("quick");
 
@@ -311,17 +312,65 @@ describe("useSubscriptionSourcesController", () => {
     );
 
     controller = useRenderedController("quick");
+    controller.updateSourceMeta("s1", { regionGroups: true });
+    expect(mocks.store.sources[0]).toEqual(
+      expect.objectContaining({ id: "s1", remark: "主力机场", standaloneGroup: true, regionGroups: true, parsed: true })
+    );
+
+    controller = useRenderedController("quick");
     controller.openExpandedSourceEditor("s1");
     controller = useRenderedController("quick");
     controller.updateSourceMeta("s1", { remark: "自建家宽" });
     controller = useRenderedController("quick");
     controller.updateSourceMeta("s1", { standaloneGroup: undefined });
     controller = useRenderedController("quick");
+    controller.updateSourceMeta("s1", { regionGroups: undefined });
+    controller = useRenderedController("quick");
     controller.closeExpandedSourceEditor();
 
     expect(mocks.store.sources[0]).toEqual(
-      expect.objectContaining({ id: "s1", remark: "自建家宽", standaloneGroup: undefined, parsed: true })
+      expect.objectContaining({
+        id: "s1",
+        remark: "自建家宽",
+        standaloneGroup: undefined,
+        regionGroups: undefined,
+        parsed: true,
+      })
     );
+    expect(mocks.store.parseSingleSource).not.toHaveBeenCalled();
+  });
+
+  it("marks url sources pending import only when trimmed userAgent changes and skips re-import on close for blank or proxy-provider sources", () => {
+    mocks.store.sources = [{ ...urlSource, userAgent: "mihomo/1.19.24", parsed: true }, { ...yamlSource, parsed: true }];
+    let controller = useRenderedController("quick");
+
+    controller.updateSourceMeta("s1", { userAgent: "  mihomo/1.19.24  " });
+    expect(mocks.store.sources[0]?.parsed).toBe(true);
+
+    controller = useRenderedController("quick");
+    controller.updateSourceMeta("y1", { userAgent: "v2rayN/7.20.4" });
+    expect(mocks.store.sources[1]?.parsed).toBe(true);
+
+    controller = useRenderedController("quick");
+    controller.updateSourceMeta("s1", { userAgent: "v2rayN/7.20.4" });
+    expect(mocks.store.sources[0]).toEqual(expect.objectContaining({ userAgent: "v2rayN/7.20.4", parsed: false }));
+
+    mocks.store.sources = [{ ...urlSource, content: "   ", userAgent: undefined, parsed: false }];
+    controller = useRenderedController("quick");
+    controller.openExpandedSourceEditor("s1");
+    controller = useRenderedController("quick");
+    controller.updateSourceMeta("s1", { userAgent: "mihomo/1.19.24" });
+    controller = useRenderedController("quick");
+    controller.closeExpandedSourceEditor();
+    expect(mocks.store.parseSingleSource).not.toHaveBeenCalled();
+
+    mocks.store.sources = [{ ...urlSource, useProxyProviders: true, userAgent: "mihomo/1.19.24", parsed: true }];
+    controller = useRenderedController("quick");
+    controller.openExpandedSourceEditor("s1");
+    controller = useRenderedController("quick");
+    controller.updateSourceMeta("s1", { userAgent: undefined });
+    controller = useRenderedController("quick");
+    controller.closeExpandedSourceEditor();
     expect(mocks.store.parseSingleSource).not.toHaveBeenCalled();
   });
 

@@ -8,7 +8,11 @@ import { cn } from "@subboost/ui/lib/utils";
 import { SubscriptionImportErrorBadge } from "@subboost/ui/product/converter/subscription-import-error";
 import { buildSourceDisplayLabel } from "@subboost/ui/product/converter/source-display-label";
 import { AddSourceMenu, SourceStatusPopover, SourceTypeChoices } from "@subboost/ui/product/converter/source-controls";
-import { SourceInlineRemark, SourceStandaloneGroupToggle } from "@subboost/ui/product/converter/source-inline-controls";
+import {
+  SourceInlineRemark,
+  SourceRegionGroupsToggle,
+  SourceStandaloneGroupToggle,
+} from "@subboost/ui/product/converter/source-inline-controls";
 import { SourceEditorDialog } from "@subboost/ui/product/converter/source-editor-dialog";
 import { useSubscriptionSourcesController } from "@subboost/ui/product/converter/use-subscription-sources-controller";
 import { sourceTypeInfo } from "./constants";
@@ -64,6 +68,10 @@ export function SourcesSection() {
                   <SourceStandaloneGroupToggle
                     checked={Boolean(source.standaloneGroup)}
                     onCheckedChange={(checked) => updateSourceMeta(source.id, { standaloneGroup: checked || undefined })}
+                  />
+                  <SourceRegionGroupsToggle
+                    checked={Boolean(source.regionGroups)}
+                    onCheckedChange={(checked) => updateSourceMeta(source.id, { regionGroups: checked || undefined })}
                   />
                   <SourceStatusPopover source={source} nodes={sourceNodes} />
                   {(source.errorInfo || source.error) && (

@@ -204,7 +204,7 @@ describe("ProxyGroupsCustomGroupsPanel card props", () => {
     expect(card.description).toBe("自定义代理组");
   });
 
-  it("passes source-bound fallback description to ProxyGroupsModuleCard unless user sets custom description", () => {
+  it("passes source-bound and source-region fallback descriptions to ProxyGroupsModuleCard unless user sets custom description", () => {
     mocks.store.customProxyGroups = [
       {
         id: "source-group:s1",
@@ -212,6 +212,14 @@ describe("ProxyGroupsCustomGroupsPanel card props", () => {
         name: "📦 主力机场",
         emoji: "📦",
         groupType: "select",
+      },
+      {
+        id: "source-region-group:s1:us",
+        sourceId: "s1",
+        sourceRegion: "us",
+        name: "🇺🇸 主力机场-美国",
+        emoji: "🇺🇸",
+        groupType: "url-test",
       },
       {
         id: "source-group:s2",
@@ -227,8 +235,10 @@ describe("ProxyGroupsCustomGroupsPanel card props", () => {
 
     expect(mocks.cards[0].description).toBe("导入源独立分组 · 其他分流组与规则可直接选用");
     expect(mocks.cards[0].module.description).toBe("导入源独立分组 · 其他分流组与规则可直接选用");
-    expect(mocks.cards[1].description).toBe("香港自建节点组");
-    expect(mocks.cards[1].module.description).toBe("香港自建节点组");
+    expect(mocks.cards[1].description).toBe("导入源地区分组 · 自动筛选该源对应地区节点");
+    expect(mocks.cards[1].module.description).toBe("导入源地区分组 · 自动筛选该源对应地区节点");
+    expect(mocks.cards[2].description).toBe("香港自建节点组");
+    expect(mocks.cards[2].module.description).toBe("香港自建节点组");
 
     const advancedWithoutExisting = mocks.cards[0].renderAdvancedContent(null, 0) as React.ReactElement<any>;
     expect(advancedWithoutExisting.props.advanced).toEqual({});

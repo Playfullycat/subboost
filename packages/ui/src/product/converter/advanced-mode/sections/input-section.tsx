@@ -8,7 +8,11 @@ import { Textarea } from "@subboost/ui/components/ui/textarea";
 import { cn } from "@subboost/ui/lib/utils";
 import { buildSourceDisplayLabel } from "@subboost/ui/product/converter/source-display-label";
 import { AddSourceMenu, SourceStatusPopover, SourceTypeChoices } from "@subboost/ui/product/converter/source-controls";
-import { SourceInlineRemark, SourceStandaloneGroupToggle } from "@subboost/ui/product/converter/source-inline-controls";
+import {
+  SourceInlineRemark,
+  SourceRegionGroupsToggle,
+  SourceStandaloneGroupToggle,
+} from "@subboost/ui/product/converter/source-inline-controls";
 import { useSubscriptionSourcesController } from "@subboost/ui/product/converter/use-subscription-sources-controller";
 import { sourceTypeInfo } from "../constants";
 import { SectionHeader } from "../section-header";
@@ -91,6 +95,11 @@ export function InputSection({
                     <SourceStandaloneGroupToggle
                       checked={Boolean(source.standaloneGroup)}
                       onCheckedChange={(checked) => updateSourceMeta(source.id, { standaloneGroup: checked || undefined })}
+                      compact
+                    />
+                    <SourceRegionGroupsToggle
+                      checked={Boolean(source.regionGroups)}
+                      onCheckedChange={(checked) => updateSourceMeta(source.id, { regionGroups: checked || undefined })}
                       compact
                     />
                     <SourceStatusPopover source={source} nodes={sourceNodes} />

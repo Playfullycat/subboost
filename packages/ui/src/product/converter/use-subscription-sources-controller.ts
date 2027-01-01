@@ -20,6 +20,7 @@ type ExpandedSourceSnapshot = {
   tag: string;
   nameTemplate: string;
   useProxyProviders: boolean;
+  userAgent?: string;
   userinfoUrl: string;
   userinfoUserAgent: string;
 };
@@ -29,30 +30,49 @@ type Options = {
 };
 
 function createExpandedSourceSnapshot(source: SubscriptionSource): ExpandedSourceSnapshot {
+  const userAgent = (source.userAgent ?? "").trim();
   return {
     id: source.id,
     content: source.content,
     tag: (source.tag ?? "").trim(),
     nameTemplate: (source.nameTemplate ?? "").trim(),
     useProxyProviders: Boolean(source.useProxyProviders),
+    ...(userAgent ? { userAgent } : {}),
     userinfoUrl: (source.userinfoUrl ?? "").trim(),
     userinfoUserAgent: (source.userinfoUserAgent ?? "").trim(),
   };
 }
 
-function changedSinceSnapshot(source: SubscriptionSource, snapshot: ExpandedSourceSnapshot): boolean {
-  const next = createExpandedSourceSnapshot(source);
+function changedSinceSnapshot(current: SubscriptionSource, snapshot: ExpandedSourceSnapshot): boolean {
+  const next = createExpandedSourceSnapshot(current);
+  const userAgentChanged =
+    current.type === "url" &&
+    !next.useProxyProviders &&
+    Boolean(current.content.trim()) &&
+    (current.userAgent ?? "").trim() !== (snapshot.userAgent ?? "").trim();
   return (
     next.content !== snapshot.content ||
     next.tag !== snapshot.tag ||
     next.nameTemplate !== snapshot.nameTemplate ||
     next.useProxyProviders !== snapshot.useProxyProviders ||
+    userAgentChanged ||
     next.userinfoUrl !== snapshot.userinfoUrl ||
     next.userinfoUserAgent !== snapshot.userinfoUserAgent
   );
 }
 
-function sourceMetaNeedsReimport(patch: Partial<SubscriptionSource>): boolean {
+function sourceMetaNeedsReimport(
+  source: SubscriptionSource,
+  next: SubscriptionSource,
+  patch: Partial<SubscriptionSource>
+): boolean {
+  if (
+    Object.prototype.hasOwnProperty.call(patch, "userAgent") &&
+    source.type === "url" &&
+    (source.userAgent ?? "").trim() !== (next.userAgent ?? "").trim()
+  ) {
+    return true;
+  }
   return (
     Object.prototype.hasOwnProperty.call(patch, "tag") ||
     Object.prototype.hasOwnProperty.call(patch, "nameTemplate") ||
@@ -263,7 +283,7 @@ export function useSubscriptionSourcesController({ mode }: Options) {
           const changed = (Object.keys(patch) as Array<keyof SubscriptionSource>).some((key) => source[key] !== next[key]);
           if (!changed) return source;
 
-          return sourceMetaNeedsReimport(patch) ? markSourceAsPendingImport(next) : next;
+          return sourceMetaNeedsReimport(source, next, patch) ? markSourceAsPendingImport(next) : next;
         })
       );
     },
@@ -302,6 +322,7 @@ export function useSubscriptionSourcesController({ mode }: Options) {
             type,
             content: "",
             useProxyProviders: type === "url" ? Boolean(source.useProxyProviders) : undefined,
+            userAgent: type === "url" ? source.userAgent : undefined,
             userinfoUrl: type === "url" ? source.userinfoUrl : undefined,
             userinfoUserAgent: type === "url" ? source.userinfoUserAgent : undefined,
             lastParsedContent: undefined,

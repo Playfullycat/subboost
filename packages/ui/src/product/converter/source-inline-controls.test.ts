@@ -36,8 +36,10 @@ vi.mock("react", async (importOriginal) => {
 
 import {
   SourceInlineRemark,
+  SourceRegionGroupsToggle,
   SourceStandaloneGroupToggle,
   type SourceInlineRemarkProps,
+  type SourceRegionGroupsToggleProps,
   type SourceStandaloneGroupToggleProps,
 } from "./source-inline-controls";
 
@@ -235,6 +237,43 @@ describe("SourceStandaloneGroupToggle", () => {
     expect(view.tree.props.className).toContain("border-primary-500/40");
     expect(view.tree.props.className).toContain("px-1.5");
     expect(view.tree.props.className).toContain("ml-auto");
+    expect(view.html).toContain("<svg");
+
+    view.tree.props.onClick();
+    expect(onCheckedChange).toHaveBeenNthCalledWith(2, false);
+  });
+});
+
+describe("SourceRegionGroupsToggle", () => {
+  it("renders unchecked and checked region-groups pill with ARIA checkbox semantics and toggles on click", () => {
+    const onCheckedChange = vi.fn();
+    const view = mountComponent<SourceRegionGroupsToggleProps>(SourceRegionGroupsToggle, {
+      checked: false,
+      onCheckedChange,
+    });
+
+    expect(view.tree.type).toBe("button");
+    expect(view.tree.props.role).toBe("checkbox");
+    expect(view.tree.props["aria-checked"]).toBe(false);
+    expect(view.tree.props.title).toBe("按该订阅已导入节点的地区自动拆分子分组（如 赔钱-美国），默认自动测速");
+    expect(view.tree.props.className).toContain("border-ink/10");
+    expect(view.html).toContain("地区分组");
+    expect(view.html).not.toContain("<svg");
+
+    view.tree.props.onClick();
+    expect(onCheckedChange).toHaveBeenNthCalledWith(1, true);
+
+    view.rerender({
+      checked: true,
+      onCheckedChange,
+      compact: true,
+      className: "ml-1",
+    });
+
+    expect(view.tree.props["aria-checked"]).toBe(true);
+    expect(view.tree.props.className).toContain("border-primary-500/40");
+    expect(view.tree.props.className).toContain("px-1.5");
+    expect(view.tree.props.className).toContain("ml-1");
     expect(view.html).toContain("<svg");
 
     view.tree.props.onClick();

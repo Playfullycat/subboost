@@ -102,26 +102,28 @@ export function SourceInlineRemark({
   );
 }
 
-export interface SourceStandaloneGroupToggleProps {
-  checked: boolean;
-  onCheckedChange: (checked: boolean) => void;
-  compact?: boolean;
-  className?: string;
-}
-
-export function SourceStandaloneGroupToggle({
+function renderSourceCheckboxPill({
   checked,
   onCheckedChange,
+  label,
+  title,
   compact = false,
   className,
-}: SourceStandaloneGroupToggleProps) {
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  label: string;
+  title: string;
+  compact?: boolean;
+  className?: string;
+}) {
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={checked}
       onClick={() => onCheckedChange(!checked)}
-      title="单独成为一个代理分组，其他分流组与规则可直接选择该订阅分组"
+      title={title}
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring",
         checked
@@ -139,7 +141,37 @@ export function SourceStandaloneGroupToggle({
       >
         {checked ? <Check className="h-2.5 w-2.5" aria-hidden="true" /> : null}
       </span>
-      <span>独立成组</span>
+      <span>{label}</span>
     </button>
   );
+}
+
+export interface SourceStandaloneGroupToggleProps {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  compact?: boolean;
+  className?: string;
+}
+
+export function SourceStandaloneGroupToggle(props: SourceStandaloneGroupToggleProps) {
+  return renderSourceCheckboxPill({
+    ...props,
+    label: "独立成组",
+    title: "单独成为一个代理分组，其他分流组与规则可直接选择该订阅分组",
+  });
+}
+
+export interface SourceRegionGroupsToggleProps {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  compact?: boolean;
+  className?: string;
+}
+
+export function SourceRegionGroupsToggle(props: SourceRegionGroupsToggleProps) {
+  return renderSourceCheckboxPill({
+    ...props,
+    label: "地区分组",
+    title: "按该订阅已导入节点的地区自动拆分子分组（如 赔钱-美国），默认自动测速",
+  });
 }
