@@ -5,6 +5,7 @@ import {
   type SourceImportTransportRequest,
   type SourceImportTransportResult,
 } from "./source-import";
+import { SUBSCRIPTION_IMPORT_USER_AGENTS, SUBSCRIPTION_USER_AGENT_PRESETS } from "./user-agents";
 
 const mihomoYaml = `
 proxies:
@@ -36,7 +37,23 @@ describe("importSubscriptionFromUrl", () => {
     expect(JSON.stringify(result).length).toBeLessThan(2_000);
   });
 
-  it("tries client user agents and keeps supplemental userinfo headers", async () => {
+  it("exposes client-only default user agents with clash-verge first and client presets", () => {
+    expect(SUBSCRIPTION_IMPORT_USER_AGENTS).toEqual([
+      "clash-verge/v2.5.2",
+      "mihomo/1.19.24",
+      "v2rayN/7.20.4",
+    ]);
+    expect(SUBSCRIPTION_IMPORT_USER_AGENTS.some((ua) => /Mozilla|Chrome/i.test(ua))).toBe(false);
+    expect(SUBSCRIPTION_USER_AGENT_PRESETS).toEqual([
+      { label: "Clash Verge (默认)", value: "clash-verge/v2.5.2" },
+      { label: "Mihomo", value: "mihomo/1.19.24" },
+      { label: "Clash Meta for Android", value: "ClashMetaForAndroid/2.11.5.Meta" },
+      { label: "FlClash", value: "FlClash/v0.8.86 clash-verge" },
+      { label: "v2rayN", value: "v2rayN/7.20.4" },
+    ]);
+  });
+
+  it("stops after 1 content request with clash-verge/v2.5.2 when usable and keeps supplemental userinfo headers", async () => {
     const fetchText = vi.fn(async (request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => {
       if (request.purpose === "userinfo") {
         return {
@@ -44,9 +61,6 @@ describe("importSubscriptionFromUrl", () => {
           content: "",
           headers: { "subscription-userinfo": "upload=1; download=2; total=3" },
         };
-      }
-      if (request.userAgent.startsWith("v2rayN/")) {
-        return { ok: true, content: "please update your client", headers: {} };
       }
       return { ok: true, content: mihomoYaml, headers: { "content-type": "text/yaml" } };
     });
@@ -71,41 +85,88 @@ describe("importSubscriptionFromUrl", () => {
       totalParsed: 1,
       totalFailed: 0,
     });
-    expect(fetchText).toHaveBeenCalledWith(expect.objectContaining({ userAgent: "v2rayN/7.20.4" }));
-    expect(fetchText).toHaveBeenCalledWith(expect.objectContaining({ userAgent: "mihomo/1.19.24" }));
+    const contentCalls = fetchText.mock.calls.filter(([req]) => req.purpose === "content");
+    expect(contentCalls).toHaveLength(1);
+    expect(contentCalls[0]?.[0].userAgent).toBe("clash-verge/v2.5.2");
   });
 
-  it("continues to Mihomo when the v2rayN response is link-only and may be incomplete", async () => {
+  it("falls back to mihomo/1.19.24 and v2rayN/7.20.4 only on failed, empty, or placeholder responses and never sends Chrome UA", async () => {
     const fetchText = vi.fn(async (request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => {
-      if (request.userAgent.startsWith("v2rayN/")) {
-        return { ok: true, content: ssLink("v2rayn"), headers: { "content-type": "text/plain" } };
+      if (request.userAgent === "clash-verge/v2.5.2") {
+        return { ok: true, content: "please update your client", headers: {} };
       }
-      return {
-        ok: true,
-        content: [
-          "proxies:",
-          "  - name: clash-a",
-          "    type: trojan",
-          "    server: clash-a.example.com",
-          "    port: 443",
-          "    password: secret",
-          "  - name: clash-b",
-          "    type: trojan",
-          "    server: clash-b.example.com",
-          "    port: 443",
-          "    password: secret",
-        ].join("\n"),
-        headers: { "content-type": "text/yaml" },
-      };
+      if (request.userAgent === "mihomo/1.19.24") {
+        return { ok: false, error: "HTTP 502", responseStatus: 502 };
+      }
+      return { ok: true, content: ssLink("v2rayn"), headers: { "content-type": "text/plain" } };
     });
 
     const result = await importSubscriptionFromUrl({ url: "https://example.com/sub.yaml" }, { fetchText });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.parsedNodes.map((node) => node.name)).toEqual(["clash-a", "clash-b"]);
-    expect(fetchText).toHaveBeenCalledWith(expect.objectContaining({ userAgent: "v2rayN/7.20.4" }));
-    expect(fetchText).toHaveBeenCalledWith(expect.objectContaining({ userAgent: "mihomo/1.19.24" }));
+    expect(result.parsedNodes.map((node) => node.name)).toEqual(["v2rayn"]);
+    expect(fetchText.mock.calls.map(([req]) => req.userAgent)).toEqual([
+      "clash-verge/v2.5.2",
+      "mihomo/1.19.24",
+      "v2rayN/7.20.4",
+    ]);
+
+    const triedUserAgents: string[] = [];
+    const allFailedFetch = vi.fn(async (request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => {
+      triedUserAgents.push(request.userAgent);
+      return {
+        ok: true,
+        content: "proxies: []",
+        headers: {},
+      };
+    });
+    const failedResult = await importSubscriptionFromUrl({ url: "https://example.com/sub.yaml" }, { fetchText: allFailedFetch });
+    expect(failedResult.ok).toBe(false);
+    expect(triedUserAgents).toEqual(["clash-verge/v2.5.2", "mihomo/1.19.24", "v2rayN/7.20.4"]);
+    expect(triedUserAgents.some((ua) => /Mozilla|Chrome/i.test(ua))).toBe(false);
+  });
+
+  it("sends strictly 1 request with explicit userAgent and never falls back even on failure", async () => {
+    const okFetch = vi.fn(async (_request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => ({
+      ok: true,
+      content: mihomoYaml,
+      headers: { "content-type": "text/yaml" },
+    }));
+    const okResult = await importSubscriptionFromUrl(
+      { url: "https://example.com/sub.yaml", userAgent: "  CustomClash/1.0  " },
+      { fetchText: okFetch }
+    );
+    expect(okResult.ok).toBe(true);
+    expect(okFetch).toHaveBeenCalledTimes(1);
+    expect(okFetch).toHaveBeenCalledWith(expect.objectContaining({ userAgent: "CustomClash/1.0", purpose: "content" }));
+
+    const failingFetch = vi.fn(async (_request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => ({
+      ok: false,
+      error: "HTTP 403",
+      responseStatus: 403,
+      publicReason: "forbidden",
+    }));
+    const failedResult = await importSubscriptionFromUrl(
+      { url: "https://example.com/sub.yaml", userAgent: "CustomClash/1.0" },
+      { fetchText: failingFetch, userAgents: ["clash-verge/v2.5.2", "mihomo/1.19.24"] }
+    );
+    expect(failedResult).toMatchObject({ ok: false, responseStatus: 403, publicReason: "forbidden" });
+    expect(failingFetch).toHaveBeenCalledTimes(1);
+    expect(failingFetch).toHaveBeenCalledWith(expect.objectContaining({ userAgent: "CustomClash/1.0" }));
+
+    const placeholderFetch = vi.fn(async (_request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => ({
+      ok: true,
+      content: "please update your client",
+      headers: {},
+    }));
+    const placeholderResult = await importSubscriptionFromUrl(
+      { url: "https://example.com/sub.yaml", userAgent: "CustomClash/1.0" },
+      { fetchText: placeholderFetch }
+    );
+    expect(placeholderResult.ok).toBe(false);
+    expect(placeholderFetch).toHaveBeenCalledTimes(1);
+    expect(placeholderFetch).toHaveBeenCalledWith(expect.objectContaining({ userAgent: "CustomClash/1.0" }));
   });
 
   it("returns structured network failures", async () => {
@@ -242,7 +303,7 @@ describe("importSubscriptionFromUrl", () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(fetchText).toHaveBeenCalledTimes(4);
+    expect(fetchText).toHaveBeenCalledTimes(1);
   });
 
   it("prefers later usable attempts over failed transport attempts", async () => {
@@ -264,15 +325,14 @@ describe("importSubscriptionFromUrl", () => {
     expect(result.headers).toEqual({ "content-type": "text/yaml" });
   });
 
-  it("prefers attempts with more nodes and fewer parse errors", async () => {
-    const oneNodeWithError = [
+  it("stops immediately on the first usable attempt without polling later candidates", async () => {
+    const oneNode = [
       "proxies:",
       "  - name: first",
       "    type: trojan",
       "    server: first.example.com",
       "    port: 443",
       "    password: secret",
-      "not a valid node",
     ].join("\n");
     const twoNodes = [
       "proxies:",
@@ -289,7 +349,7 @@ describe("importSubscriptionFromUrl", () => {
     ].join("\n");
     const fetchText = vi.fn(async (request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => ({
       ok: true,
-      content: request.userAgent === "first" ? oneNodeWithError : twoNodes,
+      content: request.userAgent === "first" ? oneNode : twoNodes,
       headers: {},
     }));
 
@@ -300,7 +360,8 @@ describe("importSubscriptionFromUrl", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.parsedNodes.map((node) => node.name)).toEqual(["second-a", "second-b"]);
+    expect(result.parsedNodes.map((node) => node.name)).toEqual(["first"]);
+    expect(fetchText).toHaveBeenCalledTimes(1);
   });
 
   it("returns fallback parse failures for empty parsed content and missing content", async () => {
@@ -360,8 +421,30 @@ describe("importSubscriptionFromUrl", () => {
     expect(fetchText).toHaveBeenCalledWith(
       expect.objectContaining({
         purpose: "userinfo",
-        userAgent: "v2rayN/7.20.4",
+        userAgent: "clash-verge/v2.5.2",
         timeoutMs: 8000,
+      })
+    );
+
+    const customUaFetch = vi.fn(async (request: SourceImportTransportRequest): Promise<SourceImportTransportResult> => {
+      if (request.purpose === "userinfo") {
+        return { ok: true, content: "", headers: { "subscription-userinfo": "total=99" } };
+      }
+      return { ok: true, content: mihomoYaml, headers: { "content-type": "text/yaml" } };
+    });
+    const customUaResult = await importSubscriptionFromUrl(
+      {
+        url: "https://example.com/sub.yaml",
+        userAgent: " FlClash/v0.8.86 clash-verge ",
+        userinfoUrl: "https://example.com/userinfo",
+      },
+      { fetchText: customUaFetch }
+    );
+    expect(customUaResult.ok).toBe(true);
+    expect(customUaFetch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: "userinfo",
+        userAgent: "FlClash/v0.8.86 clash-verge",
       })
     );
   });

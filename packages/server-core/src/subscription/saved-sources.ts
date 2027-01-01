@@ -13,7 +13,9 @@ export type SavedSource = {
   content: string;
   remark?: string;
   standaloneGroup?: boolean;
+  regionGroups?: boolean;
   useProxyProviders?: boolean;
+  userAgent?: string;
   userinfoUrl?: string;
   userinfoUserAgent?: string;
   subscriptionUserInfo?: SubscriptionUserInfo;
@@ -81,6 +83,8 @@ export function normalizeSavedSourcesForPersistence(
   ): SavedSource => {
     const remark = toTrimmedString(record.remark);
     const standaloneGroup = record.standaloneGroup === true ? true : undefined;
+    const regionGroups = record.regionGroups === true ? true : undefined;
+    const userAgent = toTrimmedString(record.userAgent);
     const userinfoUrl = toTrimmedString(record.userinfoUrl);
     const userinfoUserAgent = toTrimmedString(record.userinfoUserAgent);
     const subscriptionUserInfo = normalizeSavedSourceUserInfo(record.subscriptionUserInfo);
@@ -96,7 +100,9 @@ export function normalizeSavedSourcesForPersistence(
       content: type === "url" ? normalizeUrlContent(content) : content,
       ...(remark ? { remark } : {}),
       ...(standaloneGroup ? { standaloneGroup: true } : {}),
+      ...(regionGroups ? { regionGroups: true } : {}),
       ...(type === "url" && record.useProxyProviders === true ? { useProxyProviders: true } : {}),
+      ...(type === "url" && userAgent ? { userAgent } : {}),
       ...(type === "url" && userinfoUrl ? { userinfoUrl: normalizeUrlContent(userinfoUrl) } : {}),
       ...(type === "url" && userinfoUserAgent ? { userinfoUserAgent } : {}),
       ...(subscriptionUserInfo ? { subscriptionUserInfo } : {}),

@@ -514,7 +514,26 @@ describe("local source import transport", () => {
       "https://example.com/missing",
       expect.objectContaining({
         method: "HEAD",
-        headers: expect.objectContaining({ "User-Agent": expect.any(String) }),
+        headers: expect.objectContaining({ "User-Agent": "clash-verge/v2.5.2" }),
+      })
+    );
+
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      response("", { status: 200, headers: { "Subscription-Userinfo": "upload=5; total=8192" } })
+    );
+    await expect(
+      fetchSourceUserInfoHeadersDirect({
+        userAgent: " CustomSource/1.0 ",
+        userinfoUrl: "https://example.com/source-ua-userinfo",
+      })
+    ).resolves.toMatchObject({
+      "subscription-userinfo": "upload=5; total=8192",
+    });
+    expect(globalThis.fetch).toHaveBeenLastCalledWith(
+      "https://example.com/source-ua-userinfo",
+      expect.objectContaining({
+        method: "HEAD",
+        headers: expect.objectContaining({ "User-Agent": "CustomSource/1.0" }),
       })
     );
 
@@ -525,5 +544,26 @@ describe("local source import transport", () => {
     await expect(fetchSourceUserInfoHeadersDirect({ userinfoUrl: "http://127.0.0.1/userinfo" })).resolves.toMatchObject({
       "subscription-userinfo": "upload=2; total=4096",
     });
+
+    mocks.importSubscriptionFromUrl.mockResolvedValueOnce({
+      ok: true,
+      content: "proxies: []",
+      headers: {},
+      parsedNodes: [],
+      parseErrors: [],
+    });
+    await importSourceUrlDirect({
+      url: "https://example.com/sub",
+      userAgent: "CustomClash/1.0",
+    });
+    expect(mocks.importSubscriptionFromUrl).toHaveBeenLastCalledWith(
+      {
+        url: "https://example.com/sub",
+        userAgent: "CustomClash/1.0",
+      },
+      expect.objectContaining({
+        timeoutMs: 15000,
+      })
+    );
   });
 });

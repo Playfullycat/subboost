@@ -11,7 +11,9 @@ describe("normalizeSavedSourcesForPersistence", () => {
           content: " https://example.com/sub&token=abc ",
           remark: " 主力机场 ",
           standaloneGroup: true,
+          regionGroups: true,
           useProxyProviders: true,
+          userAgent: " FlClash/v0.8.86 clash-verge ",
           userinfoUrl: " https://info.example/user&token=abc ",
           userinfoUserAgent: " LocalAgent/1.0 ",
           subscriptionUserInfo: {
@@ -34,7 +36,9 @@ describe("normalizeSavedSourcesForPersistence", () => {
         content: "https://example.com/sub?token=abc",
         remark: "主力机场",
         standaloneGroup: true,
+        regionGroups: true,
         useProxyProviders: true,
+        userAgent: "FlClash/v0.8.86 clash-verge",
         userinfoUrl: "https://info.example/user?token=abc",
         userinfoUserAgent: "LocalAgent/1.0",
         subscriptionUserInfo: {
@@ -76,6 +80,8 @@ describe("normalizeSavedSourcesForPersistence", () => {
             content: "https://a.example/sub\n\n https://b.example/sub ",
             remark: " 批量源 ",
             standaloneGroup: true,
+            regionGroups: true,
+            userAgent: " mihomo/1.19.24 ",
             userinfoUserAgent: "Agent/1.0",
             tag: "tag-a",
             nameTemplate: "{name}",
@@ -93,6 +99,8 @@ describe("normalizeSavedSourcesForPersistence", () => {
         content: "https://a.example/sub",
         remark: "批量源",
         standaloneGroup: true,
+        regionGroups: true,
+        userAgent: "mihomo/1.19.24",
         userinfoUserAgent: "Agent/1.0",
         tag: "tag-a",
         nameTemplate: "{name}",
@@ -103,6 +111,8 @@ describe("normalizeSavedSourcesForPersistence", () => {
         content: "https://b.example/sub",
         remark: "批量源",
         standaloneGroup: true,
+        regionGroups: true,
+        userAgent: "mihomo/1.19.24",
         userinfoUserAgent: "Agent/1.0",
         tag: "tag-a",
         nameTemplate: "{name}",
@@ -156,15 +166,24 @@ describe("normalizeSavedSourcesForPersistence", () => {
     ]);
   });
 
-  it("preserves trimmed remark and standaloneGroup===true across source types while omitting blank or false values", () => {
+  it("preserves trimmed remark, standaloneGroup, regionGroups across source types and restricts userAgent to url sources", () => {
     expect(
       normalizeSavedSourcesForPersistence([
+        {
+          id: "src-url",
+          type: "url",
+          content: "https://example.com/sub",
+          userAgent: "   ",
+          regionGroups: false,
+        },
         {
           id: "src-yaml",
           type: "yaml",
           content: "proxies: []",
           remark: " 本地配置 ",
           standaloneGroup: true,
+          regionGroups: true,
+          userAgent: "clash-verge/v2.5.2",
         },
         {
           id: "src-blank",
@@ -172,6 +191,7 @@ describe("normalizeSavedSourcesForPersistence", () => {
           content: "proxies: []",
           remark: "   ",
           standaloneGroup: false,
+          regionGroups: false,
         },
         {
           id: "src-nodes",
@@ -179,15 +199,29 @@ describe("normalizeSavedSourcesForPersistence", () => {
           content: ":::opaque-node-uri:::",
           remark: 123,
           standaloneGroup: "true",
+          regionGroups: true,
+          userAgent: "mihomo/1.19.24",
+        },
+        {
+          id: "src-nodes-bad-region",
+          type: "nodes",
+          content: ":::opaque-node-uri-2:::",
+          regionGroups: "true",
         },
       ])
     ).toEqual([
+      {
+        id: "src-url",
+        type: "url",
+        content: "https://example.com/sub",
+      },
       {
         id: "src-yaml",
         type: "yaml",
         content: "proxies: []",
         remark: "本地配置",
         standaloneGroup: true,
+        regionGroups: true,
       },
       {
         id: "src-blank",
@@ -198,6 +232,12 @@ describe("normalizeSavedSourcesForPersistence", () => {
         id: "src-nodes",
         type: "nodes",
         content: ":::opaque-node-uri:::",
+        regionGroups: true,
+      },
+      {
+        id: "src-nodes-bad-region",
+        type: "nodes",
+        content: ":::opaque-node-uri-2:::",
       },
     ]);
   });

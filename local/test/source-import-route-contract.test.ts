@@ -38,6 +38,7 @@ describe("local source import route", () => {
   it("uses the local direct import service", async () => {
     const response = await route.POST(jsonRequest({
       url: "https://example.com/sub.yaml",
+      userAgent: " FlClash/v0.8.86 clash-verge ",
       userinfoUrl: "https://example.com/userinfo",
       userinfoUserAgent: "mihomo/1.19.24",
     }));
@@ -45,6 +46,7 @@ describe("local source import route", () => {
     expect(response.status).toBe(200);
     expect(importSourceUrlDirect).toHaveBeenCalledWith({
       url: "https://example.com/sub.yaml",
+      userAgent: "FlClash/v0.8.86 clash-verge",
       userinfoUrl: "https://example.com/userinfo",
       userinfoUserAgent: "mihomo/1.19.24",
     });
@@ -93,9 +95,10 @@ describe("local source import route", () => {
     });
   });
 
-  it("normalizes optional userinfo fields and forwards import errors", async () => {
+  it("normalizes optional userAgent and userinfo fields and forwards import errors", async () => {
     let response = await route.POST(jsonRequest({
       url: " https://example.com/sub.yaml ",
+      userAgent: "   ",
       userinfoUrl: " ",
       userinfoUserAgent: "",
     }));
@@ -103,6 +106,7 @@ describe("local source import route", () => {
     expect(response.status).toBe(200);
     expect(importSourceUrlDirect).toHaveBeenCalledWith({
       url: "https://example.com/sub.yaml",
+      userAgent: undefined,
       userinfoUrl: undefined,
       userinfoUserAgent: undefined,
     });

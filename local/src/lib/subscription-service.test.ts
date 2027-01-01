@@ -551,14 +551,21 @@ describe("local subscription service", () => {
         id: "source-1",
         type: "url",
         content: "https://example.com/sub",
+        userAgent: "CustomClash/1.0",
         userinfoUrl: "https://example.com/info",
         userinfoUserAgent: "UA",
-      } as any)
+      })
     ).resolves.toEqual({
       ok: true,
       nodes: [node("Imported")],
       errors: [],
       headers: { "subscription-userinfo": "upload=1; total=2048" },
+    });
+    expect(mocks.importSourceUrlDirect).toHaveBeenCalledWith({
+      url: "https://example.com/sub",
+      userAgent: "CustomClash/1.0",
+      userinfoUrl: "https://example.com/info",
+      userinfoUserAgent: "UA",
     });
 
     mocks.importSourceUrlDirect.mockResolvedValueOnce({

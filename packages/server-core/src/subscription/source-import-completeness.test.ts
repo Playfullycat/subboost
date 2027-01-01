@@ -5,7 +5,7 @@ const ss = "{name: ss, type: ss, server: local.subboost.test, port: 443, cipher:
 const anytls = "{name: tls, type: anytls, server: local.subboost.test, port: 8443, password: pass, alpn: [h2], client-fingerprint: chrome}";
 
 describe("bounded complete snapshot import", () => {
-  it("compares clean YAML profiles when an entire protocol is hidden", async () => {
+  it("imports full YAML profiles including hidden protocols in 1 request with clash-verge/v2.5.2 first", async () => {
     const fetchText = vi.fn(async ({ userAgent }: SourceImportTransportRequest) => ({
       ok: true,
       content: `proxies: [${ss}${userAgent === "clash-verge/v2.5.2" ? ", " + anytls : ""}]`,
@@ -16,26 +16,31 @@ describe("bounded complete snapshot import", () => {
     if (!result.ok) return;
     expect(result.parsedNodes.map((node) => node.type)).toEqual(["ss", "anytls"]);
     expect(result.headers.profile).toBe("clash-verge/v2.5.2");
-    expect(fetchText).toHaveBeenCalledTimes(4);
+    expect(fetchText).toHaveBeenCalledTimes(1);
   });
 
-  it("selects richer fields for the same nodes and retains success after failures", async () => {
-    const basic = anytls.replace(", alpn: [h2], client-fingerprint: chrome", "");
-    const fetchText = vi.fn(async ({ userAgent }: SourceImportTransportRequest) => userAgent === "bad"
-      ? { ok: false, error: "timeout" }
-      : { ok: true, content: `proxies: [${userAgent === "rich" ? anytls : basic}]` });
-    const result = await importSubscriptionFromUrl({ url: "https://local.subboost.test/sub" }, { fetchText, userAgents: ["basic", "rich", "bad"] });
+  it("recovers from empty and failed attempts and stops as soon as a usable snapshot arrives", async () => {
+    const fetchText = vi.fn(async ({ userAgent }: SourceImportTransportRequest) => {
+      if (userAgent === "empty") return { ok: true, content: "proxies: []" };
+      if (userAgent === "bad") return { ok: false, error: "timeout" };
+      return { ok: true, content: `proxies: [${anytls}]` };
+    });
+    const result = await importSubscriptionFromUrl(
+      { url: "https://local.subboost.test/sub" },
+      { fetchText, userAgents: ["empty", "bad", "rich", "unused"] }
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.parsedNodes[0]).toMatchObject({ alpn: ["h2"], "client-fingerprint": "chrome" });
+    expect(fetchText).toHaveBeenCalledTimes(3);
   });
 
-  it("caps custom candidates, preserves byte limits and keeps success after thrown requests", async () => {
+  it("caps custom fallback candidates, preserves byte limits and recovers after thrown requests", async () => {
     const fetchText = vi.fn(async ({ userAgent, maxBytes, timeoutMs }: SourceImportTransportRequest) => {
       expect(maxBytes).toBe(1234);
       expect(timeoutMs).toBeGreaterThan(0);
       expect(timeoutMs).toBeLessThanOrEqual(100);
-      if (userAgent !== "first") throw new Error("synthetic request failure");
+      if (userAgent !== "fourth") throw new Error("synthetic request failure");
       return { ok: true, content: `proxies: [${ss}]` };
     });
     const result = await importSubscriptionFromUrl({ url: "https://local.subboost.test/sub" }, {
@@ -73,6 +78,6 @@ describe("bounded complete snapshot import", () => {
       .mockResolvedValue({ ok: false, error: "timeout" });
     expect(await importSubscriptionFromUrl({ url: "https://local.subboost.test/sub" }, { fetchText }))
       .toMatchObject({ ok: false, errorInfo: { category: "parse" } });
-    expect(fetchText).toHaveBeenCalledTimes(4);
+    expect(fetchText).toHaveBeenCalledTimes(3);
   });
 });

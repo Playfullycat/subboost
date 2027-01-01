@@ -37,6 +37,7 @@ export type SourceImportTransportResult = {
 
 export type SourceImportRequest = {
   url: string;
+  userAgent?: string;
   userinfoUrl?: string;
   userinfoUserAgent?: string;
 };
@@ -218,7 +219,7 @@ async function fetchSupplementalUserInfoHeaders(
   if (!url) return {};
   const response = await options.fetchText({
     url,
-    userAgent: request.userinfoUserAgent?.trim() || SUBSCRIPTION_IMPORT_USER_AGENTS[0],
+    userAgent: request.userinfoUserAgent?.trim() || request.userAgent?.trim() || SUBSCRIPTION_IMPORT_USER_AGENTS[0],
     purpose: "userinfo",
     timeoutMs: Math.min(options.timeoutMs, 8000),
     maxBytes: options.maxBytes,
@@ -260,7 +261,10 @@ export async function importSubscriptionFromUrl(
 
   const timeoutMs = options.timeoutMs ?? 15000;
   const maxBytes = options.maxBytes ?? 10 * 1024 * 1024;
-  const userAgents = [...new Set(options.userAgents?.length ? options.userAgents : SUBSCRIPTION_IMPORT_USER_AGENTS)].slice(0, SUBSCRIPTION_MAX_PROFILE_REQUESTS);
+  const explicitUserAgent = typeof request.userAgent === "string" ? request.userAgent.trim() : "";
+  const userAgents = explicitUserAgent.length > 0
+    ? [explicitUserAgent]
+    : [...new Set(options.userAgents?.length ? options.userAgents : SUBSCRIPTION_IMPORT_USER_AGENTS)].slice(0, SUBSCRIPTION_MAX_PROFILE_REQUESTS);
   const budget = createSubscriptionRequestBudget(timeoutMs);
   const diagnostics: SubscriptionSnapshotComparison[] = [];
   let best: ParsedAttempt | null = null;
@@ -275,6 +279,7 @@ export async function importSubscriptionFromUrl(
       fetchText: options.fetchText,
     });
     best = pickBetterAttempt(best, attempt, diagnostics);
+    if (isUsableParsedAttempt(attempt)) break;
   }
 
   if (!best || !best.ok || !isUsableParsedAttempt(best)) {

@@ -22,25 +22,41 @@ describe("local guarded snapshot negotiation", () => {
     mocks.settings.mockResolvedValue(false);
     mocks.lookup.mockResolvedValue([{ address: "203.0.113.1" }]);
   });
-  it("imports a hidden protocol through the actual local adapter and shared parser", async () => {
+  it("imports a hidden protocol in 1 request through the actual local adapter and shared parser", async () => {
     mocks.request.mockImplementation(async (options) => {
       const ua = options.userAgent;
       return { status: 200, headers: { profile: ua }, content: `proxies: [${basic}${ua === "clash-verge/v2.5.2" ? ", " + anytls : ""}]` };
     });
     const result = await importSourceUrlDirect({ url: "https://local.subboost.test/sub" });
     expect(result).toMatchObject({ ok: true, parsedNodes: [expect.objectContaining({ type: "ss" }), expect.objectContaining({ type: "anytls" })], headers: { profile: "clash-verge/v2.5.2" } });
-    expect(mocks.request).toHaveBeenCalledTimes(4);
+    expect(mocks.request).toHaveBeenCalledTimes(1);
     expect(mocks.settings).toHaveBeenCalledTimes(1);
     expect(mocks.request.mock.calls.every(([options]) => options.addresses[0] === "203.0.113.1" && options.signal instanceof AbortSignal)).toBe(true);
   });
 
-  it("retains the valid candidate when later profiles redirect into a private address", async () => {
-    mocks.request.mockResolvedValueOnce({ status: 200, headers: {}, content: `proxies: [${basic}]` })
-      .mockImplementation(async () => ({ status: 302, headers: { location: "http://127.0.0.1/private" }, content: "" }));
+  it("falls back when the first profile redirects into a private address and stops on the first usable fallback", async () => {
+    mocks.request
+      .mockResolvedValueOnce({ status: 302, headers: { location: "http://127.0.0.1/private" }, content: "" })
+      .mockResolvedValueOnce({ status: 200, headers: {}, content: `proxies: [${basic}]` });
     const result = await importSourceUrlDirect({ url: "https://local.subboost.test/sub" });
     expect(result).toMatchObject({ ok: true, parsedNodes: [expect.objectContaining({ type: "ss" })] });
-    expect(mocks.request).toHaveBeenCalledTimes(4);
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    expect(mocks.request.mock.calls.map(([options]) => options.userAgent)).toEqual([
+      "clash-verge/v2.5.2",
+      "mihomo/1.19.24",
+    ]);
     expect(mocks.request.mock.calls.every(([options]) => options.url === "https://local.subboost.test/sub")).toBe(true);
+  });
+
+  it("sends strictly 1 request when an explicit userAgent is configured even if that request fails", async () => {
+    mocks.request.mockResolvedValueOnce({ status: 403, headers: {}, content: "forbidden" });
+    const failed = await importSourceUrlDirect({
+      url: "https://local.subboost.test/sub",
+      userAgent: "CustomClash/1.0",
+    });
+    expect(failed).toMatchObject({ ok: false, responseStatus: 403 });
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({ userAgent: "CustomClash/1.0" }));
   });
 
   it("keeps stored nodes when a safe-mode DNS outage stops a refresh", async () => {
